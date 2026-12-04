@@ -11,12 +11,12 @@
       "version": "'master'"
     },
     "blink.cmp": {
-      "rev": "775f04214f163b3f8e0f0e464b5b437a363485e4",
+      "rev": "01616693cc874c7a1e3fd5c79c06a62a174bfcf0",
       "src": "https://github.com/Saghen/blink.cmp.git",
       "version": "'main'"
     },
     "blink.lib": {
-      "rev": "5c8115d95a46aaaf5097fb375d9ef934de0da8d4",
+      "rev": "e53ebc7dbb1794c97788c85c7c6100c0403ff586",
       "src": "https://github.com/Saghen/blink.lib.git",
       "version": "'main'"
     },
@@ -53,6 +53,11 @@
     "lazydev.nvim": {
       "rev": "ff2cbcba459b637ec3fd165a2be59b7bbaeedf0d",
       "src": "https://github.com/folke/lazydev.nvim.git",
+      "version": "'main'"
+    },
+    "leap.nvim": {
+      "rev": "2f71549c519d8c047b3e3fd3c42261a6981998bc",
+      "src": "https://git.disroot.org/andyg/leap.nvim.git",
       "version": "'main'"
     },
     "luasnip-latex-snippets.nvim": {
