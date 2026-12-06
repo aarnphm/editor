@@ -71,7 +71,7 @@
       "version": "'main'"
     },
     "mini.nvim": {
-      "rev": "41f859362ec0a777e7510cb9e9540c1baa3b171a",
+      "rev": "0c217d265e70fa769ddd4f86d2d147134ed315a4",
       "src": "https://github.com/echasnovski/mini.nvim.git",
       "version": "'main'"
     },
@@ -91,7 +91,7 @@
       "version": "'v1.10.1'"
     },
     "nvim-treesitter": {
-      "rev": "d3b72927d068ca6d30a7e2abf2eea660a14414a9",
+      "rev": "5cd21b87616e532f40c0dea11ec35b42e3301d17",
       "src": "https://github.com/nvim-treesitter/nvim-treesitter.git",
       "version": "'main'"
     }
