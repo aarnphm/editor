@@ -16,7 +16,7 @@
           "type": "null"
         }
       ],
-      "description": "Abstract rendered with Markdown links, wikilinks, authored HTML, and LaTeX.\n\nSource: quartz/plugins/transformers/frontmatter.ts:276."
+      "description": "Abstract rendered with Markdown links, wikilinks, authored HTML, and LaTeX.\n\nSource: quartz/plugins/transformers/frontmatter.ts:340."
     },
     "address": {
       "anyOf": [
@@ -75,9 +75,12 @@
           "type": "null"
         }
       ],
-      "description": "aliases: a list, or a comma-separated scalar for fields normalized by the transformer.\n\nSource: quartz/plugins/transformers/frontmatter.ts:275."
+      "description": "aliases: a list, or a comma-separated scalar for fields normalized by the transformer.\n\nSource: quartz/plugins/transformers/frontmatter.ts:339."
     },
     "alt": {
+      "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
+    },
+    "arxiv": {
       "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
     },
     "author": {
@@ -126,7 +129,10 @@
           "type": "null"
         }
       ],
-      "description": "authors: a list, or a comma-separated scalar for fields normalized by the transformer.\n\nSource: quartz/plugins/transformers/frontmatter.ts:297."
+      "description": "authors: a list, or a comma-separated scalar for fields normalized by the transformer.\n\nSource: quartz/plugins/transformers/frontmatter.ts:361."
+    },
+    "axes": {
+      "description": "Metadata read by the Garden's quartz/components/renderPage/transclude-latent.tsx.\n\nSource: quartz/components/renderPage/transclude-latent.tsx:59."
     },
     "calendar": {
       "anyOf": [
@@ -161,6 +167,9 @@
         }
       ],
       "description": "Enable citation rendering (false opts out)."
+    },
+    "cited_by": {
+      "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
     },
     "claude": {
       "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
@@ -225,7 +234,7 @@
           "type": "null"
         }
       ],
-      "description": "Enable collapsible headings (false opts out).\n\nSource: quartz/plugins/transformers/frontmatter.ts:292."
+      "description": "Enable collapsible headings (false opts out).\n\nSource: quartz/plugins/transformers/frontmatter.ts:356."
     },
     "comments": {
       "anyOf": [
@@ -236,7 +245,7 @@
           "type": "null"
         }
       ],
-      "description": "Enable the comments component (true by default).\n\nSource: quartz/plugins/transformers/frontmatter.ts:290."
+      "description": "Enable the comments component (true by default).\n\nSource: quartz/plugins/transformers/frontmatter.ts:354."
     },
     "coordinates": {
       "description": "Metadata read by the Garden's quartz/util/base/geo-payload.ts.\n\nSource: quartz/util/base/geo-payload.ts:65."
@@ -419,7 +428,7 @@
           "type": "null"
         }
       ],
-      "description": "cssclasses: a list, or a comma-separated scalar for fields normalized by the transformer.\n\nSource: quartz/plugins/transformers/frontmatter.ts:286."
+      "description": "cssclasses: a list, or a comma-separated scalar for fields normalized by the transformer.\n\nSource: quartz/plugins/transformers/frontmatter.ts:350."
     },
     "date": {
       "anyOf": [
@@ -441,7 +450,10 @@
           "type": "null"
         }
       ],
-      "description": "Page summary. Markdown links, wikilinks, authored HTML, and LaTeX render inline. Link destinations and authored length are preserved; search and social metadata use readable link labels.\n\nSource: quartz/plugins/transformers/frontmatter.ts:280."
+      "description": "Page summary. Markdown links, wikilinks, authored HTML, and LaTeX render inline. Link destinations and authored length are preserved; search and social metadata use readable link labels.\n\nSource: quartz/plugins/transformers/frontmatter.ts:344."
+    },
+    "details": {
+      "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
     },
     "dexa": {
       "anyOf": [
@@ -642,6 +654,21 @@
     "director": {
       "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
     },
+    "directory": {
+      "anyOf": [
+        {
+          "type": "string",
+          "examples": [
+            "[[embeddings]]",
+            "embeddings"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Embeddings folder for layout: latent. A directory wikilink or a content-relative path. Omitted means embeddings.\n\nSource: quartz/plugins/transformers/latent.ts."
+    },
     "draft": {
       "anyOf": [
         {
@@ -651,7 +678,51 @@
           "type": "null"
         }
       ],
-      "description": "Exclude this page when the draft filter is enabled.\n\nSource: quartz/plugins/transformers/frontmatter.ts:282."
+      "description": "Exclude this page when the draft filter is enabled.\n\nSource: quartz/plugins/transformers/frontmatter.ts:346."
+    },
+    "dropcap": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "garamond",
+                "ebgaramond",
+                "goudy",
+                "yinit",
+                "dezs",
+                "procedural",
+                "none",
+                "procedural-621289",
+                "procedural-m6jknmR1LR",
+                "procedural-x4qlgp2EVj",
+                "procedural-JxuNoeq2sF",
+                "procedural-VqZlgENWol",
+                "procedural-zTE0SQlakx",
+                "procedural-xuDEyxKwS3"
+              ],
+              "description": "Initial face on layout: newspaper. none and false disable it. procedural picks a preset from the page. procedural-<seed> uses that share, or any other suffix as a seed that lands on one of the presets. An unknown face falls back to garamond.\n\nSource: quartz/util/dropcap.ts."
+            },
+            {
+              "type": "string",
+              "pattern": "^[Pp][Rr][Oo][Cc][Ee][Dd][Uu][Rr][Aa][Ll]-.+$",
+              "description": "Initial face on layout: newspaper. none and false disable it. procedural picks a preset from the page. procedural-<seed> uses that share, or any other suffix as a seed that lands on one of the presets. An unknown face falls back to garamond.\n\nSource: quartz/util/dropcap.ts."
+            },
+            {
+              "type": "boolean",
+              "enum": [
+                false
+              ],
+              "description": "Initial face on layout: newspaper. none and false disable it. procedural picks a preset from the page. procedural-<seed> uses that share, or any other suffix as a seed that lands on one of the presets. An unknown face falls back to garamond.\n\nSource: quartz/util/dropcap.ts."
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Initial face on layout: newspaper. none and false disable it. procedural picks a preset from the page. procedural-<seed> uses that share, or any other suffix as a seed that lands on one of the presets. An unknown face falls back to garamond.\n\nSource: quartz/util/dropcap.ts."
     },
     "editor": {
       "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
@@ -672,10 +743,30 @@
           "type": "null"
         }
       ],
-      "description": "true generates an email signature; an address remains ordinary authored metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:298."
+      "description": "true generates an email signature; an address remains ordinary authored metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:362."
     },
     "emailSent": {
-      "description": "Metadata read by the Garden's quartz/plugins/emitters/email.tsx.\n\nSource: quartz/plugins/emitters/email.tsx:691."
+      "description": "Metadata read by the Garden's quartz/plugins/emitters/email.tsx.\n\nSource: quartz/plugins/emitters/email.tsx:108."
+    },
+    "embeddings": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^\\[\\[.*\\]\\]$",
+            "examples": [
+              "[[thoughts/pdfs|pdfs]]",
+              "[[thoughts/papers|papers]]",
+              "[[embeddings]]"
+            ]
+          }
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Directory wikilinks. On content/embeddings/index.md this is the PDF embedding queue. On layout: latent the same list is the page scope: neighbours outside those folders stay visible and grey. An empty list selects no PDFs and no latent scope.\n\nSource: quartz/plugins/transformers/latent.ts."
     },
     "enableToc": {
       "anyOf": [
@@ -686,7 +777,7 @@
           "type": "null"
         }
       ],
-      "description": "Show the table of contents.\n\nSource: quartz/plugins/transformers/frontmatter.ts:285."
+      "description": "Show the table of contents.\n\nSource: quartz/plugins/transformers/frontmatter.ts:349."
     },
     "events": {
       "anyOf": [
@@ -774,6 +865,9 @@
       ],
       "description": "Flashcard rendering options for a note with a companion deck.\n\nSource: quartz/plugins/transformers/frontmatter.ts."
     },
+    "focus": {
+      "description": "Metadata read by the Garden's quartz/plugins/transformers/latent.ts.\n\nSource: quartz/plugins/transformers/latent.ts:107."
+    },
     "folderLayout": {
       "anyOf": [
         {
@@ -797,6 +891,8 @@
             "pagerank",
             "flashcards",
             "resource",
+            "newspaper",
+            "latent",
             "study-log",
             "statements",
             "masonry",
@@ -836,7 +932,7 @@
           "type": "null"
         }
       ],
-      "description": "Folder ordering: title, date or natural, with aliases.\n\nSource: quartz/plugins/transformers/frontmatter.ts:293."
+      "description": "Folder ordering: title, date or natural, with aliases.\n\nSource: quartz/plugins/transformers/frontmatter.ts:357."
     },
     "gemini": {
       "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
@@ -869,6 +965,9 @@
     "inquiries": {
       "description": "Metadata read by the Garden's quartz/components/InquiryMap.tsx.\n\nSource: quartz/components/InquiryMap.tsx:15."
     },
+    "kind": {
+      "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
+    },
     "lang": {
       "anyOf": [
         {
@@ -878,7 +977,7 @@
           "type": "null"
         }
       ],
-      "description": "Page language or locale code, for example en or fr.\n\nSource: quartz/plugins/transformers/frontmatter.ts:284."
+      "description": "Page language or locale code, for example en or fr.\n\nSource: quartz/plugins/transformers/frontmatter.ts:348."
     },
     "language": {
       "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
@@ -904,6 +1003,9 @@
         }
       ],
       "description": "Alias for modified. Accepted names, in precedence order: lastmod, updated, last-modified, modified.\n\nSource: quartz/plugins/transformers/frontmatter.ts."
+    },
+    "later": {
+      "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
     },
     "latex": {
       "anyOf": [
@@ -978,6 +1080,8 @@
             "pagerank",
             "flashcards",
             "resource",
+            "newspaper",
+            "latent",
             "study-log",
             "statements",
             "masonry",
@@ -999,7 +1103,7 @@
           "type": "null"
         }
       ],
-      "description": "License label, for example CC BY-NC-SA 4.0.\n\nSource: quartz/components/CourseHome.tsx:175."
+      "description": "License label, for example CC BY-NC-SA 4.0.\n\nSource: quartz/components/CourseHome.tsx:176."
     },
     "license_url": {
       "anyOf": [
@@ -1010,7 +1114,7 @@
           "type": "null"
         }
       ],
-      "description": "Link to the license terms.\n\nSource: quartz/components/CourseHome.tsx:176."
+      "description": "Link to the license terms.\n\nSource: quartz/components/CourseHome.tsx:177."
     },
     "licenseUrl": {
       "anyOf": [
@@ -1023,6 +1127,9 @@
       ],
       "description": "Alias for license_url in the License component.\n\nSource: quartz/components/License.tsx:34."
     },
+    "local": {
+      "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
+    },
     "location": {
       "anyOf": [
         {
@@ -1032,39 +1139,177 @@
           "type": "null"
         }
       ],
-      "description": "Training location used by the triathlon page.\n\nSource: quartz/components/pages/TriathlonPage.tsx:82."
+      "description": "Training location used by the triathlon page.\n\nSource: quartz/components/pages/TriathlonPage.tsx:86."
     },
     "maintenance": {
       "anyOf": [
         {
           "type": "object",
           "properties": {
+            "defaultVirtualRideBikeId": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^b\\d+$",
+                  "examples": [
+                    "b18037537",
+                    "b18595115"
+                  ],
+                  "description": "Strava bike ID required for automatic mileage. Soloist: b18037537; Speedmax: b18595115. Ride and eligible VirtualRide activities count for this bike. Explicit gearId wins; unassigned virtual rides use defaultVirtualRideBikeId when configured. Other unassigned rides are excluded. Chain cycles inherit their chain's bikeId."
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Fallback bike for VirtualRide activities with no Strava gearId. Explicit Strava assignments always win. Soloist: b18037537. Omit or set null to exclude unassigned virtual rides. This does not change Strava assignments."
+            },
             "chain": {
               "type": "object",
               "additionalProperties": {
                 "type": "object",
                 "properties": {
+                  "bikeId": {
+                    "type": "string",
+                    "pattern": "^b\\d+$",
+                    "examples": [
+                      "b18037537",
+                      "b18595115"
+                    ],
+                    "description": "Strava bike ID required for automatic mileage. Soloist: b18037537; Speedmax: b18595115. Ride and eligible VirtualRide activities count for this bike. Explicit gearId wins; unassigned virtual rides use defaultVirtualRideBikeId when configured. Other unassigned rides are excluded. Chain cycles inherit their chain's bikeId."
+                  },
                   "distance": {
                     "type": [
                       "number",
                       "null"
-                    ]
+                    ],
+                    "description": "Miles recalculated after provider sync from cached Strava activities matching this record's bikeId. On the Cog setup, VirtualRide counts for chains, wax cycles, OSPW, bottom brackets, chainrings, saddles and service mileage; tires, tubes, wheelsets and brakes use Ride only. Virtual miles are a usage estimate. Edit bikeId and usage dates to control attribution; unresolved overlaps remain null."
                   },
                   "lubricant": {
-                    "type": "string"
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "since": {
                     "type": "string",
-                    "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "Local calendar date (YYYY-MM-DD), inclusive."
                   },
                   "waxed": {
                     "type": "boolean"
                   },
                   "chainring": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "ID of a maintenance.chainrings entry."
                   },
                   "ospw": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "ID of a maintenance.OSPW entry."
+                  },
+                  "wax": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "range": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "start": {
+                          "type": "string",
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                          "description": "Local calendar date (YYYY-MM-DD), inclusive."
+                        },
+                        "end": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                              "description": "Local calendar date (YYYY-MM-DD), inclusive."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "reason": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "repaired": {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        }
+                      },
+                      "additionalProperties": true
+                    },
+                    "description": "Actual usage ranges, including rotations. A backup keeps its past mileage; leave its last usage range closed until it is installed again."
+                  },
+                  "waxKit": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "url": {
+                        "type": "string",
+                        "pattern": "^https?://"
+                      }
+                    },
+                    "additionalProperties": true
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "active",
+                      "backup",
+                      "retired"
+                    ]
+                  },
+                  "cycles": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "start": {
+                          "type": "string",
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                          "description": "Local calendar date (YYYY-MM-DD), inclusive."
+                        },
+                        "end": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                              "description": "Local calendar date (YYYY-MM-DD), inclusive."
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "reasoning": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "distance": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "Miles for Ride and VirtualRide activities matching the chain's bikeId, inside both the cycle interval and actual chain usage. A backup's fresh cycle stays at zero until its next usage range. The new cycle owns a shared wax date."
+                        }
+                      },
+                      "additionalProperties": true
+                    }
                   }
                 },
                 "additionalProperties": true
@@ -1079,18 +1324,35 @@
                     "items": {
                       "type": "object",
                       "properties": {
+                        "bikeId": {
+                          "type": "string",
+                          "pattern": "^b\\d+$",
+                          "examples": [
+                            "b18037537",
+                            "b18595115"
+                          ],
+                          "description": "Strava bike ID required for automatic mileage. Soloist: b18037537; Speedmax: b18595115. Ride and eligible VirtualRide activities count for this bike. Explicit gearId wins; unassigned virtual rides use defaultVirtualRideBikeId when configured. Other unassigned rides are excluded. Chain cycles inherit their chain's bikeId."
+                        },
                         "date": {
                           "type": "string",
-                          "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                          "description": "Local calendar date (YYYY-MM-DD), inclusive."
                         },
                         "distance": {
                           "type": [
                             "number",
                             "null"
-                          ]
+                          ],
+                          "description": "Miles recalculated after provider sync from cached Strava activities matching this record's bikeId. On the Cog setup, VirtualRide counts for chains, wax cycles, OSPW, bottom brackets, chainrings, saddles and service mileage; tires, tubes, wheelsets and brakes use Ride only. Virtual miles are a usage estimate. Edit bikeId and usage dates to control attribution; unresolved overlaps remain null."
                         },
                         "place": {
                           "type": "string"
+                        },
+                        "type": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "additionalProperties": true
@@ -1115,6 +1377,19 @@
                         "items": {
                           "type": "object",
                           "properties": {
+                            "bikeId": {
+                              "type": "string",
+                              "pattern": "^b\\d+$",
+                              "examples": [
+                                "b18037537",
+                                "b18595115"
+                              ],
+                              "description": "Strava bike ID required for automatic mileage. Soloist: b18037537; Speedmax: b18595115. Ride and eligible VirtualRide activities count for this bike. Explicit gearId wins; unassigned virtual rides use defaultVirtualRideBikeId when configured. Other unassigned rides are excluded. Chain cycles inherit their chain's bikeId."
+                            },
+                            "id": {
+                              "type": "string",
+                              "description": "Component ID referenced by chainring or ospw on a chain."
+                            },
                             "type": {
                               "type": "string"
                             },
@@ -1122,7 +1397,8 @@
                               "type": [
                                 "number",
                                 "null"
-                              ]
+                              ],
+                              "description": "Miles recalculated after provider sync from cached Strava activities matching this record's bikeId. On the Cog setup, VirtualRide counts for chains, wax cycles, OSPW, bottom brackets, chainrings, saddles and service mileage; tires, tubes, wheelsets and brakes use Ride only. Virtual miles are a usage estimate. Edit bikeId and usage dates to control attribution; unresolved overlaps remain null."
                             },
                             "range": {
                               "type": "array",
@@ -1131,13 +1407,15 @@
                                 "properties": {
                                   "start": {
                                     "type": "string",
-                                    "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                    "description": "Local calendar date (YYYY-MM-DD), inclusive."
                                   },
                                   "end": {
                                     "anyOf": [
                                       {
                                         "type": "string",
-                                        "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                        "description": "Local calendar date (YYYY-MM-DD), inclusive."
                                       },
                                       {
                                         "type": "null"
@@ -1162,13 +1440,15 @@
                             },
                             "start": {
                               "type": "string",
-                              "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                              "description": "Local calendar date (YYYY-MM-DD), inclusive."
                             },
                             "end": {
                               "anyOf": [
                                 {
                                   "type": "string",
-                                  "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                  "description": "Local calendar date (YYYY-MM-DD), inclusive."
                                 },
                                 {
                                   "type": "null"
@@ -1190,7 +1470,8 @@
                           },
                           "additionalProperties": true
                         }
-                      }
+                      },
+                      "description": "Tire usage dates are inclusive. When one tire ends on the date another starts, that day's rides belong to the newly installed tire. Multi-day overlaps need corrected dates."
                     },
                     "tube": {
                       "type": "array",
@@ -1199,6 +1480,19 @@
                         "items": {
                           "type": "object",
                           "properties": {
+                            "bikeId": {
+                              "type": "string",
+                              "pattern": "^b\\d+$",
+                              "examples": [
+                                "b18037537",
+                                "b18595115"
+                              ],
+                              "description": "Strava bike ID required for automatic mileage. Soloist: b18037537; Speedmax: b18595115. Ride and eligible VirtualRide activities count for this bike. Explicit gearId wins; unassigned virtual rides use defaultVirtualRideBikeId when configured. Other unassigned rides are excluded. Chain cycles inherit their chain's bikeId."
+                            },
+                            "id": {
+                              "type": "string",
+                              "description": "Component ID referenced by chainring or ospw on a chain."
+                            },
                             "type": {
                               "type": "string"
                             },
@@ -1206,7 +1500,8 @@
                               "type": [
                                 "number",
                                 "null"
-                              ]
+                              ],
+                              "description": "Miles recalculated after provider sync from cached Strava activities matching this record's bikeId. On the Cog setup, VirtualRide counts for chains, wax cycles, OSPW, bottom brackets, chainrings, saddles and service mileage; tires, tubes, wheelsets and brakes use Ride only. Virtual miles are a usage estimate. Edit bikeId and usage dates to control attribution; unresolved overlaps remain null."
                             },
                             "range": {
                               "type": "array",
@@ -1215,13 +1510,15 @@
                                 "properties": {
                                   "start": {
                                     "type": "string",
-                                    "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                    "description": "Local calendar date (YYYY-MM-DD), inclusive."
                                   },
                                   "end": {
                                     "anyOf": [
                                       {
                                         "type": "string",
-                                        "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                        "description": "Local calendar date (YYYY-MM-DD), inclusive."
                                       },
                                       {
                                         "type": "null"
@@ -1246,13 +1543,15 @@
                             },
                             "start": {
                               "type": "string",
-                              "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                              "description": "Local calendar date (YYYY-MM-DD), inclusive."
                             },
                             "end": {
                               "anyOf": [
                                 {
                                   "type": "string",
-                                  "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                  "description": "Local calendar date (YYYY-MM-DD), inclusive."
                                 },
                                 {
                                   "type": "null"
@@ -1289,6 +1588,19 @@
                         "items": {
                           "type": "object",
                           "properties": {
+                            "bikeId": {
+                              "type": "string",
+                              "pattern": "^b\\d+$",
+                              "examples": [
+                                "b18037537",
+                                "b18595115"
+                              ],
+                              "description": "Strava bike ID required for automatic mileage. Soloist: b18037537; Speedmax: b18595115. Ride and eligible VirtualRide activities count for this bike. Explicit gearId wins; unassigned virtual rides use defaultVirtualRideBikeId when configured. Other unassigned rides are excluded. Chain cycles inherit their chain's bikeId."
+                            },
+                            "id": {
+                              "type": "string",
+                              "description": "Component ID referenced by chainring or ospw on a chain."
+                            },
                             "type": {
                               "type": "string"
                             },
@@ -1296,7 +1608,8 @@
                               "type": [
                                 "number",
                                 "null"
-                              ]
+                              ],
+                              "description": "Miles recalculated after provider sync from cached Strava activities matching this record's bikeId. On the Cog setup, VirtualRide counts for chains, wax cycles, OSPW, bottom brackets, chainrings, saddles and service mileage; tires, tubes, wheelsets and brakes use Ride only. Virtual miles are a usage estimate. Edit bikeId and usage dates to control attribution; unresolved overlaps remain null."
                             },
                             "range": {
                               "type": "array",
@@ -1305,13 +1618,15 @@
                                 "properties": {
                                   "start": {
                                     "type": "string",
-                                    "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                    "description": "Local calendar date (YYYY-MM-DD), inclusive."
                                   },
                                   "end": {
                                     "anyOf": [
                                       {
                                         "type": "string",
-                                        "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                        "description": "Local calendar date (YYYY-MM-DD), inclusive."
                                       },
                                       {
                                         "type": "null"
@@ -1336,13 +1651,15 @@
                             },
                             "start": {
                               "type": "string",
-                              "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                              "description": "Local calendar date (YYYY-MM-DD), inclusive."
                             },
                             "end": {
                               "anyOf": [
                                 {
                                   "type": "string",
-                                  "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                  "description": "Local calendar date (YYYY-MM-DD), inclusive."
                                 },
                                 {
                                   "type": "null"
@@ -1364,7 +1681,8 @@
                           },
                           "additionalProperties": true
                         }
-                      }
+                      },
+                      "description": "Tire usage dates are inclusive. When one tire ends on the date another starts, that day's rides belong to the newly installed tire. Multi-day overlaps need corrected dates."
                     },
                     "tube": {
                       "type": "array",
@@ -1373,6 +1691,19 @@
                         "items": {
                           "type": "object",
                           "properties": {
+                            "bikeId": {
+                              "type": "string",
+                              "pattern": "^b\\d+$",
+                              "examples": [
+                                "b18037537",
+                                "b18595115"
+                              ],
+                              "description": "Strava bike ID required for automatic mileage. Soloist: b18037537; Speedmax: b18595115. Ride and eligible VirtualRide activities count for this bike. Explicit gearId wins; unassigned virtual rides use defaultVirtualRideBikeId when configured. Other unassigned rides are excluded. Chain cycles inherit their chain's bikeId."
+                            },
+                            "id": {
+                              "type": "string",
+                              "description": "Component ID referenced by chainring or ospw on a chain."
+                            },
                             "type": {
                               "type": "string"
                             },
@@ -1380,7 +1711,8 @@
                               "type": [
                                 "number",
                                 "null"
-                              ]
+                              ],
+                              "description": "Miles recalculated after provider sync from cached Strava activities matching this record's bikeId. On the Cog setup, VirtualRide counts for chains, wax cycles, OSPW, bottom brackets, chainrings, saddles and service mileage; tires, tubes, wheelsets and brakes use Ride only. Virtual miles are a usage estimate. Edit bikeId and usage dates to control attribution; unresolved overlaps remain null."
                             },
                             "range": {
                               "type": "array",
@@ -1389,13 +1721,15 @@
                                 "properties": {
                                   "start": {
                                     "type": "string",
-                                    "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                    "description": "Local calendar date (YYYY-MM-DD), inclusive."
                                   },
                                   "end": {
                                     "anyOf": [
                                       {
                                         "type": "string",
-                                        "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                        "description": "Local calendar date (YYYY-MM-DD), inclusive."
                                       },
                                       {
                                         "type": "null"
@@ -1420,13 +1754,15 @@
                             },
                             "start": {
                               "type": "string",
-                              "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                              "description": "Local calendar date (YYYY-MM-DD), inclusive."
                             },
                             "end": {
                               "anyOf": [
                                 {
                                   "type": "string",
-                                  "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                                  "description": "Local calendar date (YYYY-MM-DD), inclusive."
                                 },
                                 {
                                   "type": "null"
@@ -1464,6 +1800,19 @@
               "items": {
                 "type": "object",
                 "properties": {
+                  "bikeId": {
+                    "type": "string",
+                    "pattern": "^b\\d+$",
+                    "examples": [
+                      "b18037537",
+                      "b18595115"
+                    ],
+                    "description": "Strava bike ID required for automatic mileage. Soloist: b18037537; Speedmax: b18595115. Ride and eligible VirtualRide activities count for this bike. Explicit gearId wins; unassigned virtual rides use defaultVirtualRideBikeId when configured. Other unassigned rides are excluded. Chain cycles inherit their chain's bikeId."
+                  },
+                  "id": {
+                    "type": "string",
+                    "description": "Component ID referenced by chainring or ospw on a chain."
+                  },
                   "type": {
                     "type": "string"
                   },
@@ -1471,7 +1820,8 @@
                     "type": [
                       "number",
                       "null"
-                    ]
+                    ],
+                    "description": "Miles recalculated after provider sync from cached Strava activities matching this record's bikeId. On the Cog setup, VirtualRide counts for chains, wax cycles, OSPW, bottom brackets, chainrings, saddles and service mileage; tires, tubes, wheelsets and brakes use Ride only. Virtual miles are a usage estimate. Edit bikeId and usage dates to control attribution; unresolved overlaps remain null."
                   },
                   "range": {
                     "type": "array",
@@ -1480,13 +1830,15 @@
                       "properties": {
                         "start": {
                           "type": "string",
-                          "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                          "description": "Local calendar date (YYYY-MM-DD), inclusive."
                         },
                         "end": {
                           "anyOf": [
                             {
                               "type": "string",
-                              "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                              "description": "Local calendar date (YYYY-MM-DD), inclusive."
                             },
                             {
                               "type": "null"
@@ -1511,13 +1863,15 @@
                   },
                   "start": {
                     "type": "string",
-                    "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "description": "Local calendar date (YYYY-MM-DD), inclusive."
                   },
                   "end": {
                     "anyOf": [
                       {
                         "type": "string",
-                        "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00."
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                        "description": "Local calendar date (YYYY-MM-DD), inclusive."
                       },
                       {
                         "type": "null"
@@ -1546,7 +1900,7 @@
           "type": "null"
         }
       ],
-      "description": "Bike maintenance. Component histories use lists of field lists; distance is authored in miles.\n\nSource: quartz/util/triathlon-maintenance.ts: parseTriathlonMaintenance."
+      "description": "Bike maintenance. Component histories use lists of field lists. Each component, chain, tire/tube and service record has a Strava bikeId; cycles inherit their chain's bikeId. Distances recalculate after provider sync from matching Ride and eligible VirtualRide activities within recorded usage dates. Missing bike IDs stop automatic updates.\n\nSource: quartz/util/triathlon-maintenance-sync.ts."
     },
     "masonry": {
       "anyOf": [
@@ -1570,7 +1924,7 @@
           "type": "null"
         }
       ],
-      "description": "Note references for the masonry layout.\n\nSource: quartz/plugins/transformers/frontmatter.ts:271."
+      "description": "Note references for the masonry layout.\n\nSource: quartz/plugins/transformers/frontmatter.ts:335."
     },
     "menu": {
       "anyOf": [
@@ -1582,6 +1936,9 @@
         }
       ],
       "description": "Use the menu renderer.\n\nSource: quartz/components/renderPage/render.tsx:288."
+    },
+    "merged": {
+      "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
     },
     "metadata": {
       "anyOf": [
@@ -1609,7 +1966,7 @@
           "type": "null"
         }
       ],
-      "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00.\n\nSource: quartz/plugins/transformers/frontmatter.ts:278."
+      "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00.\n\nSource: quartz/plugins/transformers/frontmatter.ts:342."
     },
     "noCitations": {
       "anyOf": [
@@ -1681,12 +2038,15 @@
           "type": "null"
         }
       ],
-      "description": "Hide from indexing and discovery. The transformer accepts booleans and common true/false spellings.\n\nSource: quartz/plugins/transformers/frontmatter.ts:289."
+      "description": "Hide from indexing and discovery. The transformer accepts booleans and common true/false spellings.\n\nSource: quartz/plugins/transformers/frontmatter.ts:353."
     },
     "notebook": {
       "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
     },
     "notes": {
+      "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
+    },
+    "number": {
       "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
     },
     "pageLayout": {
@@ -1712,6 +2072,8 @@
             "pagerank",
             "flashcards",
             "resource",
+            "newspaper",
+            "latent",
             "study-log",
             "statements",
             "masonry",
@@ -1722,7 +2084,7 @@
           "type": "null"
         }
       ],
-      "description": "Page or folder renderer. layout and folderLayout are accepted aliases.\n\nSource: quartz/plugins/transformers/frontmatter.ts:268."
+      "description": "Page or folder renderer. layout and folderLayout are accepted aliases.\n\nSource: quartz/plugins/transformers/frontmatter.ts:331."
     },
     "password": {
       "anyOf": [
@@ -1733,9 +2095,12 @@
           "type": "null"
         }
       ],
-      "description": "Password used by the protected-content pipeline.\n\nSource: quartz/util/base/browser-data.ts:62."
+      "description": "Password used by the protected-content pipeline.\n\nSource: quartz/util/base/browser-data.ts:70."
     },
     "pdf": {
+      "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
+    },
+    "pdfExclude": {
       "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
     },
     "pdfTitles": {
@@ -1798,7 +2163,7 @@
           "type": "null"
         }
       ],
-      "description": "permalinks: a list, or a comma-separated scalar for fields normalized by the transformer.\n\nSource: quartz/plugins/transformers/frontmatter.ts:273."
+      "description": "permalinks: a list, or a comma-separated scalar for fields normalized by the transformer.\n\nSource: quartz/plugins/transformers/frontmatter.ts:337."
     },
     "poem": {
       "anyOf": [
@@ -1845,7 +2210,7 @@
           "type": "null"
         }
       ],
-      "description": "Numeric page priority metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:272."
+      "description": "Numeric page priority metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:336."
     },
     "private": {
       "anyOf": [
@@ -1856,7 +2221,7 @@
           "type": "null"
         }
       ],
-      "description": "Exclude this page when the private or draft filter is enabled.\n\nSource: quartz/plugins/transformers/frontmatter.ts:283."
+      "description": "Exclude this page when the private or draft filter is enabled.\n\nSource: quartz/plugins/transformers/frontmatter.ts:347."
     },
     "problems": {
       "anyOf": [
@@ -1912,7 +2277,7 @@
           "type": "null"
         }
       ],
-      "description": "Include this page when the explicit-publish filter is enabled.\n\nSource: quartz/plugins/transformers/frontmatter.ts:281."
+      "description": "Include this page when the explicit-publish filter is enabled.\n\nSource: quartz/plugins/transformers/frontmatter.ts:345."
     },
     "publishDate": {
       "anyOf": [
@@ -1934,7 +2299,7 @@
           "type": "null"
         }
       ],
-      "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00.\n\nSource: quartz/plugins/transformers/frontmatter.ts:279."
+      "description": "Date or timestamp, for example 2026-10-11 or 2026-10-11 08:30:00 GMT-04:00.\n\nSource: quartz/plugins/transformers/frontmatter.ts:343."
     },
     "race": {
       "anyOf": [
@@ -1945,7 +2310,7 @@
           "type": "null"
         }
       ],
-      "description": "Target race label.\n\nSource: quartz/components/pages/TriathlonPage.tsx:84."
+      "description": "Target race label.\n\nSource: quartz/components/pages/TriathlonPage.tsx:88."
     },
     "rating": {
       "anyOf": [
@@ -1956,9 +2321,12 @@
           "type": "null"
         }
       ],
-      "description": "Place rating.\n\nSource: quartz/util/base/render/map.ts:108."
+      "description": "Place rating.\n\nSource: quartz/util/base/render/map.ts:115."
     },
     "readonly": {
+      "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
+    },
+    "reference_links": {
       "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
     },
     "resource": {
@@ -2087,6 +2455,9 @@
     "runtime": {
       "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
     },
+    "scope": {
+      "description": "Metadata read by the Garden's quartz/plugins/transformers/latent.ts.\n\nSource: quartz/plugins/transformers/latent.ts:86."
+    },
     "seealso": {
       "anyOf": [
         {
@@ -2143,7 +2514,40 @@
           "type": "null"
         }
       ],
-      "description": "Include the page in semantic indexing (false opts out).\n\nSource: quartz/plugins/emitters/semantic.ts:137."
+      "description": "Include the page in semantic indexing (false opts out).\n\nSource: quartz/plugins/emitters/semantic.ts:170."
+    },
+    "separator": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "grapevine",
+            "alembic"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Chapter ornament on layout: newspaper. Omit the key for no ornament.\n\nSource: quartz/util/grapevine/index.ts."
+    },
+    "settings": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "heading-toggle": {
+              "type": "boolean",
+              "description": "Allow headings to collapse. false keeps sections open, including layout: newspaper. Omitted or true enables toggling."
+            }
+          },
+          "additionalProperties": true
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Page behavior settings.\n\nSource: quartz/plugins/transformers/frontmatter.ts."
     },
     "signature": {
       "anyOf": [
@@ -2154,7 +2558,7 @@
           "type": "null"
         }
       ],
-      "description": "Signature appended to content.\n\nSource: quartz/plugins/transformers/frontmatter.ts:295."
+      "description": "Signature appended to content.\n\nSource: quartz/plugins/transformers/frontmatter.ts:359."
     },
     "slide": {
       "anyOf": [
@@ -2176,7 +2580,7 @@
           "type": "null"
         }
       ],
-      "description": "Enable slide generation from this note. slide, ppt and powerpoint are aliases.\n\nSource: quartz/plugins/transformers/frontmatter.ts:291."
+      "description": "Enable slide generation from this note. slide, ppt and powerpoint are aliases.\n\nSource: quartz/plugins/transformers/frontmatter.ts:355."
     },
     "social": {
       "anyOf": [
@@ -2225,7 +2629,7 @@
           "type": "null"
         }
       ],
-      "description": "Social preview image URL or quoted wikilink. image and cover are aliases.\n\nSource: quartz/plugins/transformers/frontmatter.ts:287."
+      "description": "Social preview image URL or quoted wikilink. image and cover are aliases.\n\nSource: quartz/plugins/transformers/frontmatter.ts:351."
     },
     "socials": {
       "anyOf": [
@@ -2252,7 +2656,7 @@
           "type": "null"
         }
       ],
-      "description": "Social links keyed by service name. Authored lists of service maps remain accepted; TagList renders a map.\n\nSource: quartz/plugins/transformers/frontmatter.ts:296."
+      "description": "Social links keyed by service name. Authored lists of service maps remain accepted; TagList renders a map.\n\nSource: quartz/plugins/transformers/frontmatter.ts:360."
     },
     "solutionTerm": {
       "description": "Metadata read by the Garden's quartz/components/CourseDesk.tsx.\n\nSource: quartz/components/CourseDesk.tsx:93."
@@ -2284,7 +2688,7 @@
           "type": "null"
         }
       ],
-      "description": "Alias for folderSort.\n\nSource: quartz/components/pages/FolderContent.tsx:511."
+      "description": "Alias for folderSort.\n\nSource: quartz/components/pages/FolderContent.tsx:350."
     },
     "sortBy": {
       "anyOf": [
@@ -2313,9 +2717,18 @@
           "type": "null"
         }
       ],
-      "description": "Alias for folderSort.\n\nSource: quartz/components/pages/FolderContent.tsx:512."
+      "description": "Alias for folderSort.\n\nSource: quartz/components/pages/FolderContent.tsx:351."
     },
     "source": {
+      "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
+    },
+    "source_rating": {
+      "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
+    },
+    "source_rating_scale": {
+      "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
+    },
+    "state": {
       "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
     },
     "status": {
@@ -2330,7 +2743,7 @@
           "type": "null"
         }
       ],
-      "description": "Start date for Strava ingestion.\n\nSource: quartz/components/renderPage/transclude-triathlon.tsx:145."
+      "description": "Start date for Strava ingestion.\n\nSource: quartz/components/renderPage/transclude-triathlon.tsx:143."
     },
     "streamCanonical": {
       "anyOf": [
@@ -2341,7 +2754,13 @@
           "type": "null"
         }
       ],
-      "description": "Canonical route for a generated stream page.\n\nSource: quartz/components/pages/StreamPage.tsx:143."
+      "description": "Canonical route for a generated stream page.\n\nSource: quartz/components/pages/StreamPage.tsx:144."
+    },
+    "streamGraphId": {
+      "description": "Metadata read by the Garden's quartz/components/pages/StreamGraphPage.tsx.\n\nSource: quartz/components/pages/StreamGraphPage.tsx:129."
+    },
+    "streamGraphsIndex": {
+      "description": "Metadata read by the Garden's quartz/components/pages/StreamGraphPage.tsx.\n\nSource: quartz/components/pages/StreamGraphPage.tsx:79."
     },
     "studio": {
       "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
@@ -2399,7 +2818,7 @@
           "type": "null"
         }
       ],
-      "description": "tags: a list, or a comma-separated scalar for fields normalized by the transformer.\n\nSource: quartz/plugins/transformers/frontmatter.ts:274."
+      "description": "tags: a list, or a comma-separated scalar for fields normalized by the transformer.\n\nSource: quartz/plugins/transformers/frontmatter.ts:338."
     },
     "title": {
       "anyOf": [
@@ -2414,7 +2833,10 @@
           "type": "null"
         }
       ],
-      "description": "Page title. Quartz converts scalars to text and falls back to the filename.\n\nSource: quartz/plugins/transformers/frontmatter.ts:267."
+      "description": "Page title. Quartz converts scalars to text and falls back to the filename.\n\nSource: quartz/plugins/transformers/frontmatter.ts:330."
+    },
+    "topic": {
+      "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
     },
     "transclude": {
       "anyOf": [
@@ -2423,19 +2845,19 @@
           "properties": {
             "dynalist": {
               "type": "boolean",
-              "description": "Garden dynalist metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:257."
+              "description": "Garden dynalist metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:320."
             },
             "title": {
               "type": "boolean",
-              "description": "Garden title metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:258."
+              "description": "Garden title metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:321."
             },
             "headings": {
               "type": "boolean",
-              "description": "Garden headings metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:259."
+              "description": "Garden headings metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:322."
             },
             "skipTranscludes": {
               "type": "boolean",
-              "description": "Garden skipTranscludes metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:260."
+              "description": "Garden skipTranscludes metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:323."
             }
           },
           "additionalProperties": true
@@ -2444,7 +2866,7 @@
           "type": "null"
         }
       ],
-      "description": "Control transcluded content: dynalist, title, headings, skipTranscludes.\n\nSource: quartz/plugins/transformers/frontmatter.ts:294."
+      "description": "Control transcluded content: dynalist, title, headings, skipTranscludes.\n\nSource: quartz/plugins/transformers/frontmatter.ts:358."
     },
     "transclusion": {
       "anyOf": [
@@ -2453,19 +2875,19 @@
           "properties": {
             "dynalist": {
               "type": "boolean",
-              "description": "Garden dynalist metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:257."
+              "description": "Garden dynalist metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:320."
             },
             "title": {
               "type": "boolean",
-              "description": "Garden title metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:258."
+              "description": "Garden title metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:321."
             },
             "headings": {
               "type": "boolean",
-              "description": "Garden headings metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:259."
+              "description": "Garden headings metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:322."
             },
             "skipTranscludes": {
               "type": "boolean",
-              "description": "Garden skipTranscludes metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:260."
+              "description": "Garden skipTranscludes metadata.\n\nSource: quartz/plugins/transformers/frontmatter.ts:323."
             }
           },
           "additionalProperties": true
@@ -2488,7 +2910,7 @@
           "type": "null"
         }
       ],
-      "description": "Target race or training goal label.\n\nSource: quartz/components/pages/TriathlonPage.tsx:83."
+      "description": "Target race or training goal label.\n\nSource: quartz/components/pages/TriathlonPage.tsx:87."
     },
     "type": {
       "anyOf": [
@@ -2604,7 +3026,10 @@
           "type": "null"
         }
       ],
-      "description": "Place or source URL.\n\nSource: quartz/util/base/render/map.ts:109."
+      "description": "Place or source URL.\n\nSource: quartz/util/base/render/map.ts:116."
+    },
+    "version": {
+      "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."
     },
     "visits": {
       "description": "Authored Garden metadata. Available to Bases and note tools through the open frontmatter contract; no renderer behavior is inferred.\n\nSource: Garden content/**/*.md."

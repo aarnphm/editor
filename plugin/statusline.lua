@@ -196,7 +196,7 @@ local function search()
   if vim.v.hlsearch == 0 or narrow(90) then return "" end
 
   local ok, count = pcall(vim.fn.searchcount, { recompute = false, maxcount = 999 })
-  if not ok or not count or count.total == 0 then return "" end
+  if not ok or not count or (count.total or 0) == 0 then return "" end
 
   local current = count.current > count.maxcount and (">" .. count.maxcount) or count.current
   local total = count.total > count.maxcount and (">" .. count.maxcount) or count.total

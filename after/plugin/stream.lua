@@ -11,6 +11,7 @@ local STREAM_META_FIELD_ORDER = {
   "date",
   "tags",
   "socials",
+  "graphs",
   "description",
   "importance",
   "private",
@@ -48,6 +49,59 @@ local function is_stream(bufnr)
 end
 
 local stream_group = augroup "stream_meta"
+
+local function mark_stream_buffer(bufnr)
+  if not is_stream(bufnr) then return false end
+
+  vim.b[bufnr].simple_stream = true
+  vim.b[bufnr].simple_treesitter_highlight = false
+  vim.b[bufnr].minihipatterns_disable = true
+  return true
+end
+
+local function refresh_stream_parser(bufnr)
+  if not vim.api.nvim_buf_is_valid(bufnr) or not is_stream(bufnr) then return end
+
+  local ok, parser = pcall(vim.treesitter.get_parser, bufnr, "markdown")
+  if not ok or not parser then return end
+  pcall(function() parser:parse() end)
+end
+
+local function apply_stream_buffer_profile(bufnr)
+  if not mark_stream_buffer(bufnr) then return end
+
+  pcall(vim.treesitter.stop, bufnr)
+  vim.bo[bufnr].syntax = ""
+  refresh_stream_parser(bufnr)
+
+  for _, win in ipairs(vim.fn.win_findbuf(bufnr)) do
+    Util.delete_url_match(win)
+  end
+end
+
+vim.api.nvim_create_autocmd({ "BufReadPre", "BufNewFile" }, {
+  group = stream_group,
+  pattern = "*.md",
+  callback = function(ev) mark_stream_buffer(ev.buf) end,
+})
+
+vim.api.nvim_create_autocmd("FileType", {
+  group = stream_group,
+  pattern = "markdown",
+  callback = function(ev) apply_stream_buffer_profile(ev.buf) end,
+})
+
+vim.api.nvim_create_autocmd({ "BufWinEnter", "WinEnter" }, {
+  group = stream_group,
+  pattern = "*.md",
+  callback = function(ev) apply_stream_buffer_profile(ev.buf) end,
+})
+
+vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
+  group = stream_group,
+  pattern = "*.md",
+  callback = function(ev) refresh_stream_parser(ev.buf) end,
+})
 
 local function frontmatter_end(lines)
   if not lines[1] or not lines[1]:match "^%-%-%-%s*$" then return 0 end
@@ -127,7 +181,20 @@ local function build_meta_lines(datetime, next_line, meta)
   for _, tag in ipairs(tags) do
     table.insert(lines, "    - " .. tag)
   end
+  if meta.socials then
+    table.insert(lines, "  - socials:")
+    for _, social in ipairs(meta.socials) do
+      table.insert(lines, ("    - %s: %s"):format(social.name, social.link))
+    end
+  end
+  if meta.graphs then
+    table.insert(lines, "  - graphs:")
+    for _, graph in ipairs(meta.graphs) do
+      table.insert(lines, "    - " .. graph)
+    end
+  end
   if meta.description then table.insert(lines, "  - description: " .. meta.description) end
+  if meta.importance then table.insert(lines, "  - importance: " .. meta.importance) end
   for _, flag in ipairs(STREAM_ENTRY_FLAG_ORDER) do
     if flags[flag] then table.insert(lines, "  - " .. flag .. ": true") end
   end
@@ -229,7 +296,8 @@ local function meta_completion_text(key, indent, include_bullet)
 
   if key == "date" then return prefix .. "date: " .. current_datetime() end
   if key == "tags" then return prefix .. "tags:\n" .. child_indent .. "- ${1:life}" end
-  if key == "socials" then return prefix .. "socials:\n" .. child_indent .. "- ${1:site}:${2:handle}" end
+  if key == "socials" then return prefix .. "socials:\n" .. child_indent .. "- ${1:site}: ${2:link}" end
+  if key == "graphs" then return prefix .. "graphs:\n" .. child_indent .. "- ${1:graph}" end
   if STREAM_ENTRY_FLAGS[key] then return prefix .. key .. ": true" end
 
   return prefix .. key .. ": "
@@ -423,20 +491,46 @@ local function is_stream_tag(value)
   return true
 end
 
-local function parse_stream_tags(value)
-  local tags = {}
+-- Graph ids become one `stream/graphs/<id>` URL segment and must stay a YAML list item, so no `/` or `:`.
+local function is_stream_graph(value) return value:match "^[a-z0-9][a-z0-9_-]*$" ~= nil end
 
-  for raw_tag in value:gmatch "[^,]+" do
-    local tag = vim.trim(raw_tag):lower()
-    if tag ~= "" then
-      if not is_stream_tag(tag) then return nil, ("invalid stream tag `%s`"):format(vim.trim(raw_tag)) end
-      table.insert(tags, tag)
+local function parse_stream_list(value, is_valid, noun)
+  local items = {}
+
+  for raw_item in value:gmatch "[^,]+" do
+    local item = vim.trim(raw_item):lower()
+    if item ~= "" then
+      if not is_valid(item) then return nil, ("invalid stream %s `%s`"):format(noun, vim.trim(raw_item)) end
+      table.insert(items, item)
     end
   end
 
-  if #tags == 0 then return nil, "Sadd tag= needs at least one tag" end
-  return tags
+  if #items == 0 then return nil, ("Sadd %s= needs at least one %s"):format(noun, noun) end
+  return items
 end
+
+local function parse_stream_tags(value) return parse_stream_list(value, is_stream_tag, "tag") end
+
+local function parse_stream_graphs(value) return parse_stream_list(value, is_stream_graph, "graph") end
+
+local function parse_stream_socials(value)
+  local socials = {}
+
+  for raw_social in value:gmatch "[^,]+" do
+    local social = vim.trim(raw_social)
+    if social ~= "" then
+      local name, link = social:match "^([%w_-]+):%s*(.+)$"
+      if not name then return nil, ("invalid stream social `%s`, expected name:link"):format(social) end
+      table.insert(socials, { name = name, link = link })
+    end
+  end
+
+  if #socials == 0 then return nil, "Sadd social= needs at least one name:link" end
+  return socials
+end
+
+-- Matches what Number.parseFloat in the stream transformer reads back unchanged.
+local function is_stream_importance(value) return value:match "^[+-]?%d+%.?%d*$" or value:match "^[+-]?%.%d+$" end
 
 local function parse_stream_bool(value)
   if value == nil or value == "" then return true end
@@ -507,6 +601,18 @@ local function parse_stream_entry_args(raw_args)
         local tags, err = parse_stream_tags(value)
         if not tags then return nil, err end
         parsed.tags = tags
+      elseif key == "graph" or key == "graphs" then
+        local graphs, err = parse_stream_graphs(value)
+        if not graphs then return nil, err end
+        parsed.graphs = graphs
+      elseif key == "social" or key == "socials" then
+        local socials, err = parse_stream_socials(value)
+        if not socials then return nil, err end
+        parsed.socials = socials
+      elseif key == "importance" then
+        local importance = vim.trim(value)
+        if not is_stream_importance(importance) then return nil, "Sadd importance= expects a number" end
+        parsed.importance = importance
       elseif STREAM_ENTRY_FLAGS[key] then
         local flag_value = parse_stream_bool(value)
         if flag_value == nil then return nil, ("Sadd %s= expects true or false"):format(key) end
@@ -737,7 +843,12 @@ local function complete_stream_entry_args(arg_lead)
   local completions = {
     "tag=",
     "tags=",
+    "graph=",
+    "graphs=",
+    "social=",
+    "socials=",
     'description="',
+    "importance=",
     "private",
     "private=true",
     "draft=true",
