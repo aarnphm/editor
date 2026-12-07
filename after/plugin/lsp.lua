@@ -118,15 +118,6 @@ end
 
 local conform_setup = false
 
-local ruff_format_config_args = {
-  "--config",
-  "indent-width=2",
-  "--config",
-  "line-length=119",
-  "--config",
-  "preview=true",
-}
-
 local function oxfmt_stdin_filepath(ctx)
   if ctx.filename:lower():match "%.ipynb$" then return ctx.filename .. ".json" end
   local filetype = vim.bo[ctx.buf].filetype
@@ -142,7 +133,6 @@ end
 
 local function ruff_args(command, args)
   local ret = { "ruff", command }
-  vim.list_extend(ret, ruff_format_config_args)
   vim.list_extend(ret, args)
   return ret
 end

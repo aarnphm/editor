@@ -11,23 +11,17 @@ Util.lint.linter("mypy", {
   end,
 })
 
-local ruff_configuration = {
-  ["indent-width"] = 2,
-  ["line-length"] = 119,
-  preview = true,
-}
-
 Util.lsp.enable("ruff", {
   cmd = { "uvx", "ruff", "server" },
   cmd_env = { RUFF_TRACE = "messages" },
   init_options = {
     settings = {
-      configuration = ruff_configuration,
+      configuration = vim.fs.normalize(vim.fn.expand "~/.config/ruff/ruff.toml"),
+      configurationPreference = "filesystemFirst",
       format = {
         backend = "uv",
         preview = true,
       },
-      lineLength = ruff_configuration["line-length"],
       logLevel = "error",
     },
   },
