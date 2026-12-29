@@ -8,7 +8,7 @@ description: Rex config and the agent board, a custom Rex block.
 
 `agents.lua` needs Rex server 1.1 or later. Rex has not documented `rex.block_type` yet, so an update can break it.
 
-Open the board with `rex block new com.aarnphm.agents.board`. After an edit, run `rex config reload`. A board that is already open runs the new code but keeps its old list of methods, so close and reopen it after you add a method or a key.
+Open the board with `rex block new com.aarnphm.agents.board`. It takes the place of the shell you typed that in. The shell stays if it has a background job or runs something else, if the board opens in another tab, or if the board runs on another machine (`--host`). After an edit, run `rex config reload`. A board that is already open runs the new code but keeps its old list of methods, so close and reopen it after you add a method or a key.
 
 | Key | Action |
 | --- | --- |

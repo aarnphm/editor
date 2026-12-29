@@ -1544,6 +1544,37 @@ METHODS.shortcuts = {
   end,
 }
 
+-- `rex block new` prints the new board's id, so the shell that opened the board is the one that shows it.
+local function find_opener(self)
+  local view = self.cache.window_id and rex.call("session.view", { session_id = self.cache.session_id })
+  for _, w in ipairs(view and view.windows or {}) do
+    for _, layer in ipairs(w.window_id == self.cache.window_id and w.layers or {}) do
+      for _, b in ipairs(layer.blocks or {}) do
+        local row = { session_id = self.cache.session_id, block_id = b.block_id }
+        local out = b.creator_name == TERM and not b.host and term(row, "format", { trim = true })
+        if out and out.content:gsub("%s", ""):find(self.id, 1, true) then return row end
+      end
+    end
+  end
+end
+
+-- The board takes the place of that shell, unless the shell runs something or has a background job.
+local function replace_opener(self, tries)
+  self:after(0.2, function()
+    locate(self)
+    local opener = find_opener(self)
+    local process = opener and term(opener, "process")
+    local front, child = process and process.foreground, process and process.child
+    if not (front and child and front.pid == child.pid) then
+      return tries > 1 and replace_opener(self, tries - 1) or nil
+    end
+    local jobs = rex.exec({ "/usr/bin/pgrep", "-P", tostring(child.pid) }, { timeout = 2 })
+    if jobs and jobs.stdout:match "%d" then return notice(self, "the shell has a background job, so it stays open") end
+    local ok, err = rex.call("block.close", opener)
+    if not ok then notice(self, "could not close the shell: " .. reason(err)) end
+  end)
+end
+
 rex.block_type {
   name = "com.aarnphm.agents.board",
   title = "Agents",
@@ -1552,6 +1583,7 @@ rex.block_type {
   create = function(self)
     self.cache.rows = {}
     refresh(self)
+    replace_opener(self, 10)
     self:every(2, function() refresh(self) end)
   end,
 
