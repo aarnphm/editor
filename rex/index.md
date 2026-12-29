@@ -35,3 +35,36 @@ The list takes the top tenth of the pane and the preview the rest.
 A board can run on another machine and show here: `rex block new --host home com.aarnphm.agents.board`. It lists that machine's agents. New agents and opened files go to the selected agent's session on that machine, or to a new session if it has none, and the app switches there. If two laptops are connected and Rex does not say which one pressed the key, both apps stay put and the board says which session to look in.
 
 `enter` moves only the app that pressed it. `enter`, `n` and `ctrl+f` are block methods with keys, because a plain key handler does not learn who pressed. Focus inside a session is shared, so two laptops that show the same session still move together.
+
+## Methods for agents
+
+An agent can use the board through the Rex API, like the Rex file browser. Find the board, read what it offers, then call a method:
+
+```bash
+rex block ls -A | grep agents.board
+rex block call -b BOARD shortcuts
+rex block call -b BOARD start '{"agent":"cl opus","dir":"~/workspace","prompt":"Fix the failing test"}'
+rex block call -b BOARD read '{"block_id":"8d84b2e","lines":40}'
+```
+
+| Method | Arguments | What it does |
+| --- | --- | --- |
+| `list` | | Every agent, with its state |
+| `selected` | | The selected agent |
+| `read` | `block_id`, `lines` | The last lines of a pane as plain text |
+| `machines` | | The names that `start` takes |
+| `shortcuts` | | What a person can do, with the keys and the method for each |
+| `select` | `block_id` | Select an agent |
+| `select_next`, `select_previous` | | Move the selection |
+| `start` | `agent`, `prompt`, `machine`, `dir`, `where`, `focus` | Start an agent in a tab or a split |
+| `prompt` | `block_id`, `text`, `replace` | Send a prompt. Refused while the agent waits on a dialog |
+| `interrupt` | `block_id` | Press escape in a working agent |
+| `open` | `path`, `block_id`, `where`, `focus` | Open a file in the editor or a directory in the file browser, docked left or floating |
+| `go_to` | `block_id` | Show the agent's pane in the app |
+| `scroll`, `follow` | `lines` | Scroll the preview, or return it to live |
+| `reload` | | Read the agents again now |
+
+- `block_id` can be the last characters of the id. Without it, a method uses the selected agent, which a person can change at any time, so agents should pass it.
+- `start` and `open` return the new `block_id`. They leave the focus alone unless `focus` is true, so a person who is typing is not interrupted.
+- `prompt` also sends what is already in the input box. After `interrupt`, pass `"replace": true`, because Claude Code puts the interrupted prompt back in the box.
+- `enter`, `new` and `float` press a key on the board. They exist for the keyboard; agents should use `go_to`, `start` and `open`.

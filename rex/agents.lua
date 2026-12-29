@@ -416,14 +416,21 @@ local function refuses_text(row)
   local status, err = term(row, "program_status")
   if not status then return "cannot read its state: " .. reason(err) end
   local record = most_urgent(status.records)
-  if not record then return "it reports no state; press enter to go to it" end
-  if record.state == "blocked" then return "it is waiting on a dialog; press enter to go to it" end
+  if not record then return "it reports no state" end
+  if record.state == "blocked" then return "it is waiting on a dialog" end
 end
 
-local function send_prompt(row, text)
+local function send_prompt(row, text, replace)
   local why = refuses_text(row)
   if why then return nil, why end
-  return term(row, "input", { parts = { { paste = text }, { key = "enter" } } })
+  local parts = {}
+  -- ctrl+u deletes one line of the draft, or one line break.
+  for _ = 1, replace and 40 or 0 do
+    parts[#parts + 1] = { key = "ctrl+u" }
+  end
+  parts[#parts + 1] = { paste = text }
+  parts[#parts + 1] = { key = "enter" }
+  return term(row, "input", { parts = parts })
 end
 
 local function interrupt(self)
@@ -459,7 +466,8 @@ local function shell(dir, command, exit, host)
 end
 
 -- Create blocks where they can be seen: beside this board, or for a hosted board in a session on its own machine.
-local function create(self, method, args, label)
+-- With quiet, nothing takes focus: an agent asked for the pane, and a person may be typing.
+local function create(self, method, args, label, quiet)
   local row = self.cache.hosted and (selected(self) or self.cache.spare)
   if self.cache.hosted then
     if not row then
@@ -478,9 +486,9 @@ local function create(self, method, args, label)
       args.direction, args.side = nil, nil
     end
   end
-  if method ~= "session.create" then args.focus = true end
+  if method ~= "session.create" then args.focus = not quiet end
   local made, err = rex.call(method, args)
-  if not made or not self.cache.hosted then return made, err end
+  if not made or quiet or not self.cache.hosted then return made, err end
   local window = made.initial_windows and made.initial_windows[1] or made
   local shown
   shown, err = show(self, made.session_id or row.session_id, window.window_id or row.window_id)
@@ -488,10 +496,16 @@ local function create(self, method, args, label)
   return made
 end
 
-local function split(self, layout)
-  local ok, err =
-    create(self, "session.new_split", { direction = "horizontal", side = "after", layout = layout }, "agents")
-  if not ok then notice(self, "could not open a pane: " .. reason(err)) end
+local function new_block(made)
+  local from = made.initial_windows and made.initial_windows[1] or made
+  return from.block_ids and from.block_ids[1]
+end
+
+local function split(self, layout, quiet)
+  local made, err =
+    create(self, "session.new_split", { direction = "horizontal", side = "after", layout = layout }, "agents", quiet)
+  if not made then notice(self, "could not open a pane: " .. reason(err)) end
+  return made, err
 end
 
 -- Opened files dock to the left of the board, or float over it.
@@ -500,8 +514,9 @@ local function place(self, line, layout)
   if line.float then
     method, args = "session.new_layer", { bounds = { 0.08, 0.07, 0.84, 0.86 }, layout = layout }
   end
-  local ok, err = create(self, method, args, "agents")
-  if not ok then notice(self, "could not open a pane: " .. reason(err)) end
+  local made, err = create(self, method, args, "agents", line.quiet)
+  if not made then notice(self, "could not open a pane: " .. reason(err)) end
+  return made, err
 end
 
 -- Entries of a directory on the line's machine, or nil if path is not a directory.
@@ -537,7 +552,7 @@ function COMMANDS.open(self, line, rest)
   local command = { "/bin/sh", "-c", 'exec ${VISUAL:-${EDITOR:-vi}} "$@"', "sh" }
   if number then command[#command + 1] = "+" .. number end
   command[#command + 1] = file
-  place(self, line, shell(line.dir, command, nil, line.host))
+  return place(self, line, shell(line.dir, command, nil, line.host))
 end
 
 function COMMANDS.argon(self, line, rest)
@@ -715,7 +730,7 @@ local function prompt(self)
   local row = selected(self)
   if not row then return end
   local why = refuses_text(row)
-  if why then return notice(self, why) end
+  if why then return notice(self, why .. "; press enter to go to it") end
   open_line(self, "", row)
 end
 
@@ -773,13 +788,18 @@ end
 
 -- cl and chat are zsh functions, so they need an interactive zsh.
 local SPAWN = {
-  { label = "cl opus", key = "c", run = "cl opus" },
-  { label = "chat", key = "x", run = "chat" },
-  { label = "argon", key = "a", run = 'argon --tui --workspace "$PWD"' },
+  { label = "cl opus", key = "c", run = "cl opus", task = 'cl opus -- "$2"' },
+  { label = "chat", key = "x", run = "chat", task = 'chat -- "$2"' },
+  {
+    label = "argon",
+    key = "a",
+    run = 'argon --tui --workspace "$PWD"',
+    task = 'argon --workspace "$PWD" --browser none -- "$2"',
+  },
 }
 
-local function spawn_menu(self)
-  local row, here, at = selected(self), "this machine", 1
+local function machines(self)
+  local here = "this machine"
   if self.cache.hosted then
     local out = rex.exec({ "hostname" }, { timeout = 2 })
     here = out and out.ok and out.stdout:match "^[^.%s]+" or here
@@ -788,17 +808,30 @@ local function spawn_menu(self)
   local listed, err = rex.call("hosts.list", {})
   for _, h in ipairs(listed and listed.hosts or {}) do
     hosts[#hosts + 1] = { label = h.label or h.id, id = h.id }
-    if row and row.host == h.id then at = #hosts end
   end
-  self.cache.spawn = {
+  return hosts, not listed and err or nil
+end
+
+local function spawn_choices(self, row)
+  local hosts, err = machines(self)
+  local menu = {
     at = 1,
-    host = at,
+    host = 1,
     hosts = hosts,
-    dir = workdir(self),
+    dir = row and row.path or rex.fs.home_dir(),
     from = row and row.host,
     home = row and row.home or rex.fs.home_dir(),
   }
-  if not listed then notice(self, "could not list hosts: " .. reason(err)) end
+  for i, h in ipairs(hosts) do
+    if h.id and h.id == menu.from then menu.host = i end
+  end
+  return menu, err
+end
+
+local function spawn_menu(self)
+  local err
+  self.cache.spawn, err = spawn_choices(self, selected(self))
+  if err then notice(self, "could not list hosts: " .. reason(err)) end
   self:redraw()
 end
 
@@ -809,17 +842,22 @@ local function spawn_dir(menu)
   return inside and "~" .. menu.dir:sub(#menu.home + 1) or "~"
 end
 
+local function launch(self, agent, host, dir, beside, quiet, task)
+  local command =
+    { "zsh", "-ic", 'cd -- "${1/#\\~/$HOME}" || cd; ' .. (task and agent.task or agent.run), "zsh", dir, task }
+  local layout = shell(nil, command, EXIT_KEEP, host.id)
+  if beside then return split(self, layout, quiet) end
+  local label = host.id and (agent.label .. " @ " .. host.label) or agent.label
+  local made, err = create(self, "session.new_window", { window_label = label, layout = layout }, agent.label, quiet)
+  if not made then notice(self, "could not start " .. agent.label .. " on " .. host.label .. ": " .. reason(err)) end
+  return made, err
+end
+
 local function spawn(self, beside)
   local menu = self.cache.spawn
-  local agent, host, dir = SPAWN[menu.at], menu.hosts[menu.host], spawn_dir(menu)
   self.cache.spawn = nil
   self:redraw()
-  local command = { "zsh", "-ic", 'cd -- "${1/#\\~/$HOME}" || cd; ' .. agent.run, "zsh", dir }
-  local layout = shell(nil, command, EXIT_KEEP, host.id)
-  if beside then return split(self, layout) end
-  local label = host.id and (agent.label .. " @ " .. host.label) or agent.label
-  local ok, err = create(self, "session.new_window", { window_label = label, layout = layout }, agent.label)
-  if not ok then notice(self, "could not start " .. agent.label .. " on " .. host.label .. ": " .. reason(err)) end
+  launch(self, SPAWN[menu.at], menu.hosts[menu.host], spawn_dir(menu), beside)
 end
 
 local function spawn_key(self, ev)
@@ -927,6 +965,319 @@ local function pressed(title, description, ev)
   }
 end
 
+-- What agents can call. Each method checks its arguments, and raises an error instead of showing a notice.
+
+local function object(properties, required)
+  return { type = "object", properties = properties, required = required, additionalProperties = false }
+end
+
+local AGENT = {
+  type = "string",
+  description = "The agent's block_id from list, or the last characters of it. Leave it out for the selected agent.",
+}
+local FOCUS = {
+  type = "boolean",
+  description = "Whether to focus the new pane. Defaults to false, so a person who is typing is not interrupted.",
+}
+
+local function find_agent(self, id)
+  refresh(self)
+  if not id then return (selected(self) or error("no agent is selected", 0)) end
+  local found
+  for _, row in ipairs(self.cache.rows or {}) do
+    if row.block_id == id then return row end
+    if id ~= "" and row.block_id:sub(-#id) == id then
+      if found then error("more than one agent matches " .. id, 0) end
+      found = row
+    end
+  end
+  return found or error("no agent has the block_id " .. id .. "; call list to see them", 0)
+end
+
+local function select_row(self, row)
+  self.state.block_id = row.block_id
+  load_preview(self)
+  self:redraw()
+  return { agent = row }
+end
+
+local function step(by)
+  return function(self)
+    move(self, by)
+    return { agent = selected(self) }
+  end
+end
+
+local function check(ok, err)
+  if not ok then error(reason(err), 0) end
+  return ok
+end
+
+local METHODS = {
+  list = {
+    description = "List the agents on this server, the ones that need a person first. Returns {agents, last_client}. "
+      .. "Each agent has block_id, session_id, session, window_id, app, state (blocked, error, done, idle, working or "
+      .. "unknown), kind and msg (what it waits for), since, path, home, and host when it runs on another machine.",
+    run = function(self)
+      refresh(self)
+      return { agents = rex.json.array(self.cache.rows), last_client = self.cache.client }
+    end,
+  },
+  selected = {
+    description = "Return the selected agent, as {agent} in the form that list gives. agent is left out if there is none.",
+    run = function(self) return { agent = selected(self) } end,
+  },
+  select = {
+    title = "Select Agent",
+    description = "Select an agent on the board and preview it. Returns {agent}.",
+    args = object({ block_id = AGENT }, { "block_id" }),
+    run = function(self, args) return select_row(self, find_agent(self, args.block_id)) end,
+  },
+  select_next = { title = "Select Next Agent", description = "Select the next agent.", run = step(1), repeats = true },
+  select_previous = {
+    title = "Select Previous Agent",
+    description = "Select the previous agent.",
+    run = step(-1),
+    repeats = true,
+  },
+  read = {
+    description = "Return the last lines of an agent's pane as plain text, as {block_id, state, text}. "
+      .. "A full-screen agent, such as Claude Code, has only its screen.",
+    args = object {
+      block_id = AGENT,
+      lines = { type = "integer", minimum = 1, maximum = 2000, description = "How many lines. Defaults to 60." },
+    },
+    run = function(self, args)
+      local row = find_agent(self, args.block_id)
+      local last = last_row(row)
+      local want = args.lines or 60
+      -- The rows under the text can be blank, so read more than asked for and keep the end.
+      local from = last and { tag = "screen", x = 0, y = math.max(0, last - want - 200) }
+        or { tag = "active", x = 0, y = 0 }
+      local out = check(term(row, "format", { trim = true, area = { from = from } }))
+      local lines = {}
+      for line in (out.content:gsub("%s+$", "") .. "\n"):gmatch "(.-)\r?\n" do
+        lines[#lines + 1] = line
+      end
+      local text = table.concat(lines, "\n", math.max(1, #lines - want + 1))
+      return { block_id = row.block_id, state = row.state, text = text }
+    end,
+  },
+  prompt = {
+    title = "Prompt Agent",
+    description = "Send text to an agent and press enter. Text that is already in its input box is sent too, unless "
+      .. "replace is true. Fails if the agent waits on a dialog, because enter would approve it, or if it reports no "
+      .. "state. Returns {block_id} when the text is sent; use list to see it finish.",
+    args = object({
+      block_id = AGENT,
+      text = { type = "string", minLength = 1, description = "The prompt." },
+      replace = {
+        type = "boolean",
+        description = "Delete the text in the input box first. Use it after interrupt, because Claude Code puts the "
+          .. "interrupted prompt back in the box. It also deletes a person's draft; ctrl+y in Claude Code restores it.",
+      },
+    }, { "text" }),
+    run = function(self, args)
+      if not args.text:match "%S" then error("text is empty", 0) end
+      local row = find_agent(self, args.block_id)
+      check(send_prompt(row, args.text, args.replace))
+      return { block_id = row.block_id }
+    end,
+  },
+  interrupt = {
+    title = "Interrupt Agent",
+    description = "Press escape in an agent's pane. Fails unless the agent is working. Returns {block_id}. "
+      .. "Check with list that it stopped, because an agent can miss the key while it starts up.",
+    args = object { block_id = AGENT },
+    run = function(self, args)
+      local row = find_agent(self, args.block_id)
+      if row.state ~= "working" then error("only a working agent can be interrupted, and it is " .. row.state, 0) end
+      check(term(row, "input", { parts = { { key = "escape" } } }))
+      return { block_id = row.block_id }
+    end,
+  },
+  go_to = {
+    title = "Go to Agent",
+    description = "Show an agent's own pane in the Rex app that last used the board. This changes what a person sees.",
+    args = object { block_id = AGENT },
+    run = function(self, args)
+      local row = find_agent(self, args.block_id)
+      if not row.focused then
+        check(rex.call("session.focus_block", { session_id = row.session_id, block_id = row.block_id }))
+      end
+      check(show(self, row.session_id, row.window_id))
+      return { block_id = row.block_id }
+    end,
+  },
+  machines = {
+    description = "List the machines that start can use, as {machines}. The first is the one that runs this board.",
+    run = function(self)
+      local hosts, err = machines(self)
+      check(not err, err)
+      local labels = {}
+      for i, h in ipairs(hosts) do
+        labels[i] = h.label
+      end
+      return { machines = rex.json.array(labels) }
+    end,
+  },
+  start = {
+    title = "Start Agent",
+    description = "Start an agent in a new pane. Returns {block_id}. It appears in list once it runs. "
+      .. "chat starts with full access and asks no approvals.",
+    args = object({
+      agent = { type = "string", enum = { "cl opus", "chat", "argon" }, description = "Which agent to start." },
+      machine = {
+        type = "string",
+        description = "A name from machines. Defaults to the machine of the selected agent.",
+      },
+      dir = {
+        type = "string",
+        description = "Where to start: an absolute path or one under ~. Defaults to the selected agent's directory, "
+          .. "or the same directory under home on another machine.",
+      },
+      prompt = {
+        type = "string",
+        minLength = 1,
+        description = "Its first prompt. argon needs this to do a task; without it, argon opens its task list.",
+      },
+      where = { type = "string", enum = { "tab", "split" }, description = "Defaults to tab." },
+      focus = FOCUS,
+    }, { "agent" }),
+    run = function(self, args)
+      local agent
+      for _, a in ipairs(SPAWN) do
+        if a.label == args.agent then agent = a end
+      end
+      if not agent then error("unknown agent " .. tostring(args.agent), 0) end
+      refresh(self)
+      local menu = spawn_choices(self, selected(self))
+      if args.machine then
+        menu.host = nil
+        for i, h in ipairs(menu.hosts) do
+          if h.label == args.machine then menu.host = i end
+        end
+        if not menu.host then error("unknown machine " .. args.machine .. "; call machines to see them", 0) end
+      end
+      local dir = args.dir or spawn_dir(menu)
+      local made, err =
+        launch(self, agent, menu.hosts[menu.host], dir, args.where == "split", not args.focus, args.prompt)
+      return { block_id = new_block(check(made, err)) }
+    end,
+  },
+  open = {
+    title = "Open Path",
+    description = "Open a file in the person's editor, or a directory in the file browser. Returns {block_id}.",
+    args = object({
+      path = {
+        type = "string",
+        minLength = 1,
+        description = "An absolute path, one under ~, or one relative to the agent's directory. "
+          .. "A file can end in :line.",
+      },
+      block_id = AGENT,
+      where = {
+        type = "string",
+        enum = { "left", "float" },
+        description = "Dock left of the board, or float. Defaults to left.",
+      },
+      focus = FOCUS,
+    }, { "path" }),
+    run = function(self, args)
+      if args.path == "" then error("path is empty", 0) end
+      refresh(self)
+      local row = args.block_id and find_agent(self, args.block_id) or selected(self) or {}
+      local line = {
+        dir = row.path or rex.fs.home_dir(),
+        host = row.host,
+        home = row.home,
+        row = row,
+        float = args.where == "float",
+        quiet = not args.focus,
+      }
+      return { block_id = new_block(check(COMMANDS.open(self, line, args.path))) }
+    end,
+  },
+  scroll = {
+    title = "Scroll Preview",
+    description = "Scroll the preview of the selected agent. A full-screen agent scrolls in its own pane.",
+    args = object(
+      { lines = { type = "integer", description = "How far. Negative goes back in history." } },
+      { "lines" }
+    ),
+    run = function(self, args)
+      if args.lines ~= 0 then scroll(self, args.lines) end
+      return {}
+    end,
+  },
+  follow = {
+    title = "Follow Preview",
+    description = "Return the preview to the live end.",
+    run = function(self)
+      follow(self)
+      return {}
+    end,
+  },
+  reload = {
+    title = "Reload Agents",
+    description = "Read the agents again now, instead of at the next check in 2 seconds.",
+    run = function(self)
+      refresh(self)
+      return {}
+    end,
+  },
+  enter = pressed("Go or Confirm", "Press enter on the board, as a person would.", { key = "enter" }),
+  new = pressed(
+    "New Agent",
+    "Press n on the board, as a person would. Agents should call start.",
+    { key = "n", text = "n" }
+  ),
+  float = pressed(
+    "Open in a Floating Pane",
+    "Press ctrl+f on the board, as a person would. Agents should call open.",
+    { key = "ctrl+f" }
+  ),
+}
+
+-- Rex drops additionalProperties, and a misspelled block_id would act on the selected agent.
+for _, m in pairs(METHODS) do
+  local run, known = m.run, m.args and m.args.properties
+  if known then
+    m.run = function(self, args, caller)
+      for name in pairs(args or {}) do
+        if not known[name] then error("unknown argument " .. name, 0) end
+      end
+      return run(self, args or {}, caller)
+    end
+  end
+end
+
+-- The same shape as the shortcuts method of the Rex file browser.
+METHODS.shortcuts = {
+  title = "Keyboard Shortcuts",
+  description = "List what a person can do on the board, the keys for it, and the method that does the same. "
+    .. "Returns {actions}, each with method, title, description, keys and args.",
+  run = function()
+    local actions = {}
+    for _, a in ipairs {
+      { "select_next", { "j", "down" } },
+      { "select_previous", { "k", "up" } },
+      { "go_to", { "enter" } },
+      { "start", { "n" } },
+      { "prompt", { "s" } },
+      { "interrupt", { "x" } },
+      { "open", { "o" } },
+      { "scroll", { "ctrl+u", "ctrl+d", "pageup", "pagedown" } },
+      { "follow", { "G", "end" } },
+      { "reload", { "r" } },
+    } do
+      local m = METHODS[a[1]]
+      actions[#actions + 1] = { method = a[1], title = m.title, description = m.description, keys = a[2] }
+    end
+    return { actions = actions }
+  end,
+}
+
 rex.block_type {
   name = "com.aarnphm.agents.board",
   title = "Agents",
@@ -949,22 +1300,7 @@ rex.block_type {
     end,
   },
 
-  methods = {
-    enter = pressed("Go or Confirm", "Press enter on the board.", { key = "enter" }),
-    new = pressed("New Agent", "Press n on the board.", { key = "n", text = "n" }),
-    float = pressed(
-      "Open in a Floating Pane",
-      "Press ctrl+f on the board, which opens the typed path in a floating pane.",
-      { key = "ctrl+f" }
-    ),
-    list = {
-      description = "Return the agents on this server, and the client that last pressed enter, n or ctrl+f.",
-      run = function(self)
-        refresh(self)
-        return { agents = rex.json.array(self.cache.rows), last_client = self.cache.client }
-      end,
-    },
-  },
+  methods = METHODS,
 
   draw = function(self, frame)
     local rows = self.cache.rows or {}
