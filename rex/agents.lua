@@ -56,16 +56,32 @@ local function most_urgent(records)
   return best
 end
 
+-- Another server can show this board while this one runs it. Rex then keeps it here in a session with no windows.
+local function hosted_in(self, session_id)
+  local listing = rex.call("session.list_blocks", { session_id = session_id })
+  for _, b in ipairs(listing and listing.blocks or {}) do
+    if b.block_id == self.id then return true end
+  end
+  return false
+end
+
 local function collect(self)
   local rows, list, err = {}, rex.call("session.list", {})
   if not list then return nil, err end
+  local spare
   for _, s in ipairs(list.sessions) do
     local view = rex.call("session.view", { session_id = s.session_id })
+    local first = view and view.windows and view.windows[1]
+    if first then
+      spare = spare or { session_id = s.session_id, session = s.label, window_id = first.window_id }
+    elseif not self.cache.session_id and hosted_in(self, s.session_id) then
+      self.cache.session_id, self.cache.hosted = s.session_id, true
+    end
     for _, w in ipairs(view and view.windows or {}) do
       for _, layer in ipairs(w.layers or {}) do
         for _, b in ipairs(layer.blocks or {}) do
           if b.block_id == self.id then
-            self.cache.session_id, self.cache.window_id = s.session_id, w.window_id
+            self.cache.session_id, self.cache.window_id, self.cache.hosted = s.session_id, w.window_id, false
           end
           if b.creator_name == TERM then
             local row = {
@@ -97,6 +113,7 @@ local function collect(self)
     if x ~= y then return x < y end
     return a.block_id < b.block_id
   end)
+  self.cache.spare = spare
   return rows
 end
 
@@ -231,7 +248,7 @@ local function load_preview(self)
       lines[i] = nil
     end
   end
-  self.cache.preview, self.cache.columns = lines, columns
+  self.cache.preview = lines
 end
 
 -- Whether a full-screen program runs in the pane, and whether it takes the mouse.
@@ -252,9 +269,9 @@ local function scroll_agent(self, row, by, page)
   if page or not mouse then
     -- Without the mouse only page keys work, so save wheel lines up to half a page.
     local half = math.max(1, math.floor(self.cache.height / 2))
-    self.cache.spare = page and 0 or (self.cache.spare or 0) + by
-    if not page and math.abs(self.cache.spare) < half then return end
-    self.cache.spare = 0
+    self.cache.lines = page and 0 or (self.cache.lines or 0) + by
+    if not page and math.abs(self.cache.lines) < half then return end
+    self.cache.lines = 0
     term(row, "input", { parts = { { key = by < 0 and "page_up" or "page_down" } } })
   else
     local size = term(row, "size") or { columns = 80, rows = 24 }
@@ -356,13 +373,36 @@ local function reason(err)
 end
 
 -- The app showing this board. A block's keys arrive with no client, so ask who owns the pane.
+-- A hosted pane may have no owner here. Then use the only app, and never guess between two laptops.
 local function app_client(self)
   local listing, err = rex.call("session.list_blocks", { session_id = self.cache.session_id })
   if not listing then return nil, reason(err) end
+  local owner
   for _, b in ipairs(listing.blocks) do
-    if b.block_id == self.id and b.owner then return b.owner end
+    if b.block_id == self.id then owner = b.owner end
   end
-  return nil, "no Rex app owns this pane"
+  if owner and not self.cache.hosted then return owner end
+  local apps, clients = {}, rex.call("client.list", {})
+  for _, c in ipairs(clients and clients.clients or {}) do
+    if c.info and c.info.kind == "app" then
+      if c.client_id == owner then return owner end
+      apps[#apps + 1] = c.client_id
+    end
+  end
+  if self.cache.hosted and #apps == 1 then return apps[1] end
+  return nil, #apps > 1 and "more than one Rex app is connected" or "no Rex app owns this pane"
+end
+
+-- Bring the app that shows this board to a window.
+local function show(self, session_id, window_id)
+  local client, err = app_client(self)
+  if not client then return nil, err end
+  return rex.call("client.perform", {
+    client_id = client,
+    action = "session.select",
+    session_id = session_id,
+    args = { session_id = session_id, window_id = window_id },
+  })
 end
 
 local function jump(self)
@@ -371,18 +411,8 @@ local function jump(self)
   local ok, err = rex.call("session.focus_block", { session_id = row.session_id, block_id = row.block_id })
   if not ok then return notice(self, "jump failed: " .. reason(err)) end
   if row.session_id == self.cache.session_id then return end
-  local client
-  client, err = app_client(self)
-  if client then
-    ok, err = rex.call("client.perform", {
-      client_id = client,
-      action = "session.select",
-      session_id = self.cache.session_id,
-      args = { session_id = row.session_id, window_id = row.window_id },
-    })
-    if ok then return end
-  end
-  notice(self, "app stayed here: " .. reason(err))
+  ok, err = show(self, row.session_id, row.window_id)
+  if not ok then notice(self, "app stayed here: " .. reason(err)) end
 end
 
 -- Enter in a permission dialog approves it, so text is never sent to a blocked agent.
@@ -413,7 +443,7 @@ end
 local COMMANDS = {}
 local MAX_MATCHES = 8
 local EXIT_KEEP = { on_completion = false }
-local MIN_LIST_WIDTH = 48
+local LIST_SHARE = 0.1
 
 local function workdir(self)
   local row = selected(self)
@@ -432,26 +462,44 @@ local function shell(dir, command, exit, host)
   }
 end
 
+-- Create blocks where they can be seen: beside this board, or for a hosted board in a session on its own machine.
+local function create(self, method, args, label)
+  local row = self.cache.hosted and (selected(self) or self.cache.spare)
+  if self.cache.hosted then
+    if not row then
+      method, args = "session.create", { label = label, initial_windows = { { layout = args.layout } } }
+    else
+      args.session_id, args.window_id, args.anchor_id = row.session_id, row.window_id, row.block_id
+      if not row.block_id and method == "session.new_split" then method = "session.new_window" end
+    end
+  else
+    args.session_id, args.window_id, args.anchor_id = self.cache.session_id, self.cache.window_id, self.id
+  end
+  if method ~= "session.new_layer" then args.window_id = nil end
+  if method ~= "session.new_split" then
+    args.anchor_id = nil
+    if method == "session.new_window" then
+      args.direction, args.side = nil, nil
+    end
+  end
+  if method ~= "session.create" then args.focus = true end
+  local made, err = rex.call(method, args)
+  if not made or not self.cache.hosted then return made, err end
+  local window = made.initial_windows and made.initial_windows[1] or made
+  local shown
+  shown, err = show(self, made.session_id or row.session_id, window.window_id or row.window_id)
+  if not shown then notice(self, "opened in session " .. (row and row.session or label) .. ": " .. reason(err)) end
+  return made
+end
+
 local function split(self, layout)
-  local ok, err = rex.call("session.new_split", {
-    session_id = self.cache.session_id,
-    anchor_id = self.id,
-    direction = "horizontal",
-    side = "after",
-    focus = true,
-    layout = layout,
-  })
+  local ok, err =
+    create(self, "session.new_split", { direction = "horizontal", side = "after", layout = layout }, "agents")
   if not ok then notice(self, "could not open a pane: " .. reason(err)) end
 end
 
 local function float(self, layout)
-  local ok, err = rex.call("session.new_layer", {
-    session_id = self.cache.session_id,
-    window_id = self.cache.window_id,
-    bounds = { 0.08, 0.07, 0.84, 0.86 },
-    focus = true,
-    layout = layout,
-  })
+  local ok, err = create(self, "session.new_layer", { bounds = { 0.08, 0.07, 0.84, 0.86 }, layout = layout }, "agents")
   if not ok then notice(self, "could not open a pane: " .. reason(err)) end
 end
 
@@ -726,7 +774,12 @@ local SPAWN = {
 }
 
 local function spawn_menu(self)
-  local row, hosts, at = selected(self), { { label = "this machine" } }, 1
+  local row, here, at = selected(self), "this machine", 1
+  if self.cache.hosted then
+    local out = rex.exec({ "hostname" }, { timeout = 2 })
+    here = out and out.ok and out.stdout:match "^[^.%s]+" or here
+  end
+  local hosts = { { label = here } }
   local listed, err = rex.call("hosts.list", {})
   for _, h in ipairs(listed and listed.hosts or {}) do
     hosts[#hosts + 1] = { label = h.label or h.id, id = h.id }
@@ -759,12 +812,8 @@ local function spawn(self, beside)
   local command = { "zsh", "-ic", 'cd -- "${1/#\\~/$HOME}" || cd; ' .. agent.run, "zsh", dir }
   local layout = shell(nil, command, EXIT_KEEP, host.id)
   if beside then return split(self, layout) end
-  local ok, err = rex.call("session.new_window", {
-    session_id = self.cache.session_id,
-    window_label = host.id and (agent.label .. " @ " .. host.label) or agent.label,
-    layout = layout,
-    focus = true,
-  })
+  local label = host.id and (agent.label .. " @ " .. host.label) or agent.label
+  local ok, err = create(self, "session.new_window", { window_label = label, layout = layout }, agent.label)
   if not ok then notice(self, "could not start " .. agent.label .. " on " .. host.label .. ": " .. reason(err)) end
 end
 
@@ -961,19 +1010,9 @@ rex.block_type {
       }
     end
     local list, rule
-    -- The preview is the agent's own screen, so it keeps that width. Give spare width to the list.
-    local columns = self.cache.columns or body.width
-    if body.width >= columns + 1 + MIN_LIST_WIDTH then
-      list, body = body:cut_left(body.width - columns - 1)
-      rule, body = body:cut_left(1)
-      for y = 1, rule.height do
-        rule:print(1, y, DIM "│")
-      end
-    else
-      list, body = body:cut_top(math.min(#rows, math.max(3, math.floor(body.height / 3))))
-      rule, body = body:cut_top(1)
-      rule:print(1, 1, DIM(string.rep("─", rule.width)))
-    end
+    list, body = body:cut_top(math.min(math.max(3, math.floor(body.height * LIST_SHARE + 0.5)), body.height))
+    rule, body = body:cut_top(1)
+    rule:print(1, 1, DIM(string.rep("─", rule.width)))
     list:list {
       items = items,
       selected = at,

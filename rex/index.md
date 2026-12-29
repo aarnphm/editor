@@ -29,3 +29,7 @@ The machines come from the server's host list (`rex api call hosts.list '{}'`). 
 The preview is a copy of the pane in its own colors. Rex cannot draw one live pane in two places, so `enter` goes to the real one. A full-screen agent, such as Claude Code, keeps no history in Rex. Scrolling then goes to the agent itself, and its pane moves too.
 
 `icon.svg` is the icon. Rex has no icon field for custom blocks, so the tab title starts with `◳` instead.
+
+The list takes the top tenth of the pane and the preview the rest.
+
+A board can run on another machine and show here: `rex block new --host home com.aarnphm.agents.board`. It lists that machine's agents. New agents and opened files go to the selected agent's session on that machine, or to a new session if it has none, and the app switches there. If two laptops are connected and Rex names no owner for the board, the app stays put and the board says which session to look in.
