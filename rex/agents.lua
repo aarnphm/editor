@@ -1582,8 +1582,11 @@ rex.block_type {
 
   create = function(self)
     self.cache.rows = {}
+    -- Rex runs create again after a config reload. A board that was already open must not close a shell then.
+    local new = not self.state.opened and not self.state.block_id
+    self.state.opened = true
     refresh(self)
-    replace_opener(self, 10)
+    if new then replace_opener(self, 10) end
     self:every(2, function() refresh(self) end)
   end,
 
