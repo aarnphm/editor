@@ -14,10 +14,18 @@ Open the board with `rex block new com.aarnphm.agents.board`. After an edit, run
 | --- | --- |
 | `j` / `k` | Select an agent |
 | `enter` | Go to its pane |
+| `n` | Start `cl opus` (`c`), `chat` (`x`) or `argon` (`a`). `tab` picks the machine, `enter` opens a tab, `s` a split |
 | `s` | Send it a prompt. Refused while it waits on a dialog, because Enter would approve it |
 | `x` | Interrupt it |
 | `o` | `open @path[:line]` in `$VISUAL` or `$EDITOR`, in a split |
 | `:` | Command line: `open @path`, `argon <task>` |
+| `ctrl+u` / `ctrl+d`, `pageup` / `pagedown` | Scroll the preview. `G` returns to live |
 | `q` | Close the board |
 
-Paths start at the selected agent's directory. `~/` and `/` also work. Tab completes a path. Enter takes the highlighted match unless the typed path exists.
+Paths start at the selected agent's directory. `~/` and `/` also work. Tab completes a path. Enter takes the highlighted match unless the typed path exists. `fd` lists the files once when the command line opens (`rg --files` if there is no `fd`), and `rg` matches what you type as a regex. Paths do not complete for an agent on another machine.
+
+The machines come from the server's host list (`rex api call hosts.list '{}'`). An agent started on one shows in this session and on this board. It starts in the same directory under that machine's home, or in home if that does not exist. `cl` and `chat` are zsh functions, so the machine needs zsh-dix.
+
+The preview is a copy of the pane in its own colors. Rex cannot draw one live pane in two places, so `enter` goes to the real one. A full-screen agent, such as Claude Code, keeps no history in Rex. The scroll keys then page the agent itself, and its pane moves too.
+
+`icon.svg` is the icon. Rex has no icon field for custom blocks, so the tab title starts with `◳` instead.

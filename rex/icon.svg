@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="t">
+  <title id="t">Agents: four panes, one of them lit</title>
+  <rect width="64" height="64" rx="14" fill="#100f0f"/>
+  <g fill="#cdd597">
+    <rect x="13" y="13" width="17" height="17" rx="3"/>
+    <rect x="13" y="34" width="17" height="17" rx="3"/>
+    <rect x="34" y="34" width="17" height="17" rx="3"/>
+  </g>
+  <rect x="34" y="13" width="17" height="17" rx="3" fill="#fdb2a2"/>
+  <path d="M39 18l4 3.5-4 3.5M44 25.5h3" fill="none" stroke="#100f0f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
