@@ -14,7 +14,7 @@ Open the board with `rex block new com.aarnphm.agents.board`. After an edit, run
 | --- | --- |
 | `j` / `k` | Select an agent |
 | `enter` | Go to its pane |
-| `n` | Start `cl opus` (`c`), `chat` (`x`) or `argon` (`a`). `tab` picks the machine, `enter` opens a tab, `s` a split |
+| `n` | Start an agent in three steps: the agent (`c` for `cl`, `x` for `chat`, `a` for `argon`; `tab` picks the machine), its extra arguments, then the directory. `enter` opens a tab, `ctrl+s` a split, `esc` goes back a step |
 | `s` | Send it a prompt. Refused while it waits on a dialog, because Enter would approve it |
 | `x` | Interrupt it |
 | `o` | `open @path[:line]` in `$VISUAL` or `$EDITOR`. `enter` docks it to the left of the board, `ctrl+f` floats it. A directory opens in the Rex file browser |
@@ -23,6 +23,8 @@ Open the board with `rex block new com.aarnphm.agents.board`. After an edit, run
 | `q` | Close the board. If it is alone in its tab, a shell takes its place, so the tab stays. A board that runs on another machine cannot see the tab, so it asks for a second `q` |
 
 Paths start at the selected agent's directory. `~/` and `/` also work. Tab completes a path. Enter takes the highlighted match unless the typed path exists. `fd` lists the tree once, in the background, when the command line opens (`rg --files` if there is no `fd`), and `rg` matches what you type as a regex. Until the list is ready, in the home directory, and on another machine, paths complete one directory at a time.
+
+The arguments split like a command line, so quotes work, but nothing in them runs. `cl` and `chat` take a model, flags, or `model -- flags`: `sonnet`, `--resume`, `sonnet -- --resume`. The directory starts as the selected agent's, and `tab` completes it.
 
 The machines come from the server's host list (`rex api call hosts.list '{}'`). An agent started on one shows in this session and on this board. It starts in the same directory under that machine's home, or in home if that does not exist. `cl` and `chat` are zsh functions, so the machine needs zsh-dix.
 
@@ -43,7 +45,7 @@ An agent can use the board through the Rex API, like the Rex file browser. Find 
 ```bash
 rex block ls -A | grep agents.board
 rex block call -b BOARD shortcuts
-rex block call -b BOARD start '{"agent":"cl opus","dir":"~/workspace","prompt":"Fix the failing test"}'
+rex block call -b BOARD start '{"agent":"cl","dir":"~/workspace","prompt":"Fix the failing test"}'
 rex block call -b BOARD read '{"block_id":"8d84b2e","lines":40}'
 ```
 
@@ -56,7 +58,7 @@ rex block call -b BOARD read '{"block_id":"8d84b2e","lines":40}'
 | `shortcuts` | | What a person can do, with the keys and the method for each |
 | `select` | `block_id` | Select an agent |
 | `select_next`, `select_previous` | | Move the selection |
-| `start` | `agent`, `prompt`, `machine`, `dir`, `where`, `focus` | Start an agent in a tab or a split |
+| `start` | `agent`, `args`, `prompt`, `machine`, `dir`, `where`, `focus` | Start an agent in a tab or a split |
 | `prompt` | `block_id`, `text`, `replace` | Send a prompt. Refused while the agent waits on a dialog |
 | `interrupt` | `block_id` | Press escape in a working agent |
 | `open` | `path`, `block_id`, `where`, `focus` | Open a file in the editor or a directory in the file browser, docked left or floating |

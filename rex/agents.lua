@@ -826,14 +826,40 @@ end
 -- Spawn menu: start an agent here or on one of the server's hosts.
 
 -- cl and chat are zsh functions, so they need an interactive zsh.
+-- $1 is the directory, $2 the first prompt and $3 the arguments as typed. (z) splits the arguments the way a
+-- command line would, and runs nothing in them.
+local PREPARE = [=[
+cd -- "${1/#\~/$HOME}" || cd
+a=()
+[[ -n $3 ]] && a=("${(@Q)${(@z)3}}")
+a=("${(@)a/#\~\//$HOME/}")
+]=]
+-- cl and chat take [model] -- [flags], so flags typed alone get the -- they need.
+local MODEL_FIRST = [=[
+[[ $a[1] == -?* && $a[1] != -- ]] && a=(-- "${a[@]}")
+[[ -n $2 ]] && { (( $a[(Ie)--] )) || a+=(--); a+=("$2"); }
+]=]
+
 local SPAWN = {
-  { label = "cl opus", key = "c", run = "cl opus", task = 'cl opus -- "$2"' },
-  { label = "chat", key = "x", run = "chat", task = 'chat -- "$2"' },
+  {
+    label = "cl",
+    key = "c",
+    run = MODEL_FIRST .. 'cl "${a[@]}"',
+    hint = "a model, flags, or model -- flags. Empty means opus",
+  },
+  {
+    label = "chat",
+    key = "x",
+    run = MODEL_FIRST .. 'chat "${a[@]}"',
+    hint = "a model, flags, or model -- flags. Empty means the default model",
+  },
   {
     label = "argon",
     key = "a",
-    run = 'argon --tui --workspace "$PWD"',
-    task = 'argon --workspace "$PWD" --browser none -- "$2"',
+    run = [=[
+if [[ -n $2 ]]; then argon --workspace "$PWD" --browser none "${a[@]}" -- "$2"
+else argon --tui --workspace "$PWD" "${a[@]}"; fi]=],
+    hint = "flags for argon",
   },
 }
 
@@ -859,6 +885,8 @@ local function spawn_choices(self, row)
     hosts = hosts,
     dir = row and row.path or rex.fs.home_dir(),
     from = row and row.host,
+    step = 1,
+    args = rex.tui.field { text = "" },
     home = row and row.home or rex.fs.home_dir(),
   }
   for i, h in ipairs(hosts) do
@@ -881,9 +909,8 @@ local function spawn_dir(menu)
   return inside and "~" .. menu.dir:sub(#menu.home + 1) or "~"
 end
 
-local function launch(self, agent, host, dir, beside, quiet, task)
-  local command =
-    { "zsh", "-ic", 'cd -- "${1/#\\~/$HOME}" || cd; ' .. (task and agent.task or agent.run), "zsh", dir, task }
+local function launch(self, agent, host, dir, beside, quiet, task, args)
+  local command = { "zsh", "-ic", PREPARE .. agent.run, "zsh", dir, task or "", args or "" }
   local layout = shell(nil, command, EXIT_KEEP, host.id)
   if beside then return split(self, layout, quiet) end
   local label = host.id and (agent.label .. " @ " .. host.label) or agent.label
@@ -899,16 +926,66 @@ for i, name in ipairs { "cl", "chat" } do
   end
 end
 
-local function spawn(self, beside)
-  local menu = self.cache.spawn
-  self.cache.spawn = nil
-  self:redraw()
-  launch(self, SPAWN[menu.at], menu.hosts[menu.host], spawn_dir(menu), beside)
+-- What path completion needs to know about the menu's machine. Another machine lists files through an agent on it.
+local function spawn_place(self, menu)
+  local host = menu.hosts[menu.host].id
+  local base = { host = host, dir = menu.dir, home = menu.home }
+  if host ~= menu.from then
+    base.home = not host and rex.fs.home_dir() or nil
+    base.dir = "~"
+  end
+  for _, row in ipairs(self.cache.rows or {}) do
+    if row.host == host then
+      base.row, base.home = row, row.home or base.home
+    end
+  end
+  return base
 end
 
-local function spawn_key(self, ev)
-  local menu, key = self.cache.spawn, ev.key
-  if key == "esc" or key == "ctrl+c" or key == "q" or key == "n" then
+local function spawn_complete(self)
+  local menu = self.cache.spawn
+  menu.matches, menu.pick = {}, 0
+  if menu.place.host and not (menu.place.row and menu.place.home) then return end
+  local typed = menu.path.text == "~" and "~/" or menu.path.text
+  local hidden, found = typed:match "/%.[^/]*$" or typed:match "^%.", list_dir(menu.place, typed)
+  table.sort(found)
+  for _, path in ipairs(found) do
+    if path:sub(-1) == "/" and (hidden or not path:match "%f[^/%z]%.[^/]*/$") and #menu.matches < MAX_MATCHES then
+      menu.matches[#menu.matches + 1] = path
+    end
+  end
+end
+
+local function spawn_step(self, step)
+  local menu = self.cache.spawn
+  menu.step = step
+  if step ~= 3 then return end
+  menu.place = spawn_place(self, menu)
+  if not menu.path or menu.path_host ~= menu.host then
+    local dir, home = spawn_dir(menu), menu.place.home
+    if home and (dir .. "/"):sub(1, #home + 1) == home .. "/" then dir = "~" .. dir:sub(#home + 1) end
+    menu.path, menu.path_host = rex.tui.field { text = dir }, menu.host
+  end
+  spawn_complete(self)
+end
+
+local function spawn(self, beside)
+  local menu = self.cache.spawn
+  local base, dir = menu.place, menu.path.text:match "^%s*(.-)%s*$"
+  if dir == "" then dir = "~" end
+  if not dir:match "^[~/]" then dir = base.dir .. "/" .. dir end
+  local known = not base.host or (base.row and base.home)
+  if known and not entries(base, absolute(base.dir, dir, base.home)) then
+    return notice(self, "no such directory: " .. dir)
+  end
+  self.cache.spawn = nil
+  self:redraw()
+  launch(self, SPAWN[menu.at], menu.hosts[menu.host], dir, beside, false, nil, menu.args.text)
+end
+
+local function pick_agent(self, key)
+  local menu = self.cache.spawn
+  if key == "esc" or key == "q" or key == "n" then
     self.cache.spawn = nil
   elseif key == "j" or key == "down" then
     menu.at = menu.at % #SPAWN + 1
@@ -919,16 +996,55 @@ local function spawn_key(self, ev)
   elseif key == "shift+tab" or key == "h" or key == "left" then
     menu.host = (menu.host - 2) % #menu.hosts + 1
   elseif key == "enter" then
-    return spawn(self)
-  elseif key == "s" then
-    return spawn(self, true)
+    spawn_step(self, 2)
   else
     for i, agent in ipairs(SPAWN) do
       if key == agent.key then
         menu.at = i
-        return spawn(self)
+        spawn_step(self, 2)
       end
     end
+  end
+end
+
+local function pick_dir(self, ev)
+  local menu, key = self.cache.spawn, ev.key
+  if key == "enter" then
+    -- A match chosen with the arrows wins over the typed path.
+    if menu.pick > 0 then menu.path.text = menu.matches[menu.pick] end
+    return spawn(self)
+  elseif key == "ctrl+s" then
+    if menu.pick > 0 then menu.path.text = menu.matches[menu.pick] end
+    return spawn(self, true)
+  elseif key == "down" or key == "ctrl+n" then
+    menu.pick = math.min(#menu.matches, menu.pick + 1)
+  elseif key == "up" or key == "ctrl+p" then
+    menu.pick = math.max(0, menu.pick - 1)
+  elseif key == "tab" then
+    local match = menu.matches[math.max(1, menu.pick)]
+    if match then
+      menu.path.text = match
+      spawn_complete(self)
+    end
+  elseif menu.path:key(ev) then
+    spawn_complete(self)
+  end
+end
+
+local function spawn_key(self, ev)
+  local menu = self.cache.spawn
+  if ev.key == "ctrl+c" then
+    self.cache.spawn = nil
+  elseif menu.step == 1 then
+    pick_agent(self, ev.key)
+  elseif ev.key == "esc" then
+    spawn_step(self, menu.step - 1)
+  elseif menu.step == 3 then
+    pick_dir(self, ev)
+  elseif ev.key == "enter" or ev.key == "tab" then
+    spawn_step(self, 3)
+  else
+    menu.args:key(ev)
   end
   self:redraw()
 end
@@ -940,6 +1056,11 @@ local function draw_mark(frame, x, y)
   frame:print(x, y + 3, PANE "▀▀ ▀▀")
 end
 
+local function spawn_height(menu)
+  if menu.step == 1 then return #SPAWN + 1 end
+  return 3 + math.max(1, menu.step == 3 and #menu.matches or 0)
+end
+
 local function draw_spawn(menu, frame)
   local x = 1
   if frame.width >= 40 and frame.height >= 4 then
@@ -947,16 +1068,42 @@ local function draw_spawn(menu, frame)
     x = 9
   end
   local _, body = frame:cut_left(x - 1)
-  local hosts = {}
-  for i, h in ipairs(menu.hosts) do
-    hosts[#hosts + 1] = (i == menu.host and ACTIVE or TAB)(" " .. h.label .. " ")
+  if menu.step == 1 then
+    local hosts = {}
+    for i, h in ipairs(menu.hosts) do
+      hosts[#hosts + 1] = (i == menu.host and ACTIVE or TAB)(" " .. h.label .. " ")
+    end
+    for i, agent in ipairs(SPAWN) do
+      local text = " " .. agent.key .. "  " .. agent.label .. string.rep(" ", 10 - #agent.label)
+      body:print(1, i, (i == menu.at and SELECTED or BAR)(text))
+    end
+    body:print(1, #SPAWN + 1, table.unpack(hosts))
+    return
   end
-  for i, agent in ipairs(SPAWN) do
-    local text = " " .. agent.key .. "  " .. agent.label .. string.rep(" ", 10 - #agent.label)
-    body:print(1, i, (i == menu.at and SELECTED or BAR)(text))
+  local agent, row = SPAWN[menu.at], nil
+  row, body = body:cut_top(1)
+  row:print(1, 1, TAB " agent     ", " " .. agent.label, DIM(" on " .. menu.hosts[menu.host].label))
+  for step, field in ipairs { false, menu.args, menu.path or false } do
+    if step > 1 and body.height > 0 then
+      row, body = body:cut_top(1)
+      row:print(1, 1, (step == menu.step and ACTIVE or TAB)(step == 2 and " arguments " or " directory "))
+      local _, input = row:cut_left(12)
+      if step == menu.step then
+        input:field(field)
+      elseif field then
+        input:print(1, 1, field.text ~= "" and field.text or DIM "none")
+      end
+    end
   end
-  body:print(1, #SPAWN + 1, table.unpack(hosts))
-  body:print(1, #SPAWN + 2, DIM(" in " .. spawn_dir(menu)))
+  if body.height < 1 then return end
+  local _, below = body:cut_left(12)
+  if menu.step == 2 then
+    below:print(1, 1, DIM(agent.hint))
+  elseif #menu.matches > 0 then
+    below:list { items = menu.matches, selected = menu.pick > 0 and menu.pick or nil, selected_style = SELECTED }
+  elseif menu.place.host and not (menu.place.row and menu.place.home) then
+    below:print(1, 1, DIM "no completion: no agent runs on that machine yet")
+  end
 end
 
 local function age(since)
@@ -1031,6 +1178,14 @@ local function press(self, ev)
 end
 
 -- Only a method learns which client pressed its key, so the keys that can move an app are methods.
+local function paste(self, ev)
+  local menu, line = self.cache.spawn, self.cache.line
+  if not line and not (menu and menu.step > 1) then return end
+  for char in (ev.text or ""):gsub("%s*[\r\n]+%s*", " "):gmatch "[^\128-\191][\128-\191]*" do
+    press(self, { key = char, text = char })
+  end
+end
+
 local function pressed(title, description, ev)
   return {
     title = title,
@@ -1204,7 +1359,12 @@ local METHODS = {
     description = "Start an agent in a new pane. Returns {block_id}. It appears in list once it runs. "
       .. "chat starts with full access and asks no approvals.",
     args = object({
-      agent = { type = "string", enum = { "cl opus", "chat", "argon" }, description = "Which agent to start." },
+      agent = { type = "string", enum = { "cl", "chat", "argon" }, description = "Which agent to start." },
+      args = {
+        type = "string",
+        description = "Extra arguments, split like a command line but not expanded. cl and chat take a model, flags, "
+          .. "or model -- flags, such as: sonnet -- --resume",
+      },
       machine = {
         type = "string",
         description = "A name from machines. Defaults to the machine of the selected agent.",
@@ -1239,7 +1399,7 @@ local METHODS = {
       end
       local dir = args.dir or spawn_dir(menu)
       local made, err =
-        launch(self, agent, menu.hosts[menu.host], dir, args.where == "split", not args.focus, args.prompt)
+        launch(self, agent, menu.hosts[menu.host], dir, args.where == "split", not args.focus, args.prompt, args.args)
       return { block_id = new_block(check(made, err)) }
     end,
   },
@@ -1373,6 +1533,7 @@ rex.block_type {
   key = press,
 
   on = {
+    paste = paste,
     mouse = function(self, ev)
       if ev.kind == "wheel" and ev.dy and ev.dy ~= 0 then wheel(self, ev.dy) end
     end,
@@ -1384,11 +1545,18 @@ rex.block_type {
     local rows = self.cache.rows or {}
     local body, bar = frame:cut_bottom(1) -- both cuts return the upper or left part first
     local menu = self.cache.spawn
-    bar:hints(menu and {
-      { key = "enter", label = "new tab" },
-      { key = "s", label = "split" },
+    bar:hints(menu and menu.step == 1 and {
+      { key = "enter", label = "arguments" },
       { key = "tab", label = "machine" },
       { key = "esc", label = "cancel" },
+    } or menu and menu.step == 2 and {
+      { key = "enter", label = "directory" },
+      { key = "esc", label = "back" },
+    } or menu and {
+      { key = "enter", label = "new tab" },
+      { key = "ctrl+s", label = "split" },
+      { key = "tab", label = "complete" },
+      { key = "esc", label = "back" },
     } or self.cache.line and opens_file(self.cache.line) and {
       { key = "enter", label = "dock left" },
       { key = "ctrl+f", label = "float" },
@@ -1414,7 +1582,7 @@ rex.block_type {
       bar:print(1, 1, COLOR.blocked(message))
     end
     if menu then
-      body, bar = body:cut_bottom(math.min(#SPAWN + 2, body.height))
+      body, bar = body:cut_bottom(math.min(spawn_height(menu), body.height))
       draw_spawn(menu, bar)
       if body.height < 2 then return end
     end
