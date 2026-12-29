@@ -17,7 +17,7 @@ Open the board with `rex block new com.aarnphm.agents.board`. After an edit, run
 | `n` | Start `cl opus` (`c`), `chat` (`x`) or `argon` (`a`). `tab` picks the machine, `enter` opens a tab, `s` a split |
 | `s` | Send it a prompt. Refused while it waits on a dialog, because Enter would approve it |
 | `x` | Interrupt it |
-| `o` | `open @path[:line]` in `$VISUAL` or `$EDITOR`, in a floating pane. A directory opens in the Rex file browser |
+| `o` | `open @path[:line]` in `$VISUAL` or `$EDITOR`. `enter` docks it to the left of the board, `ctrl+f` floats it. A directory opens in the Rex file browser |
 | `:` | Command line: `open @path`, `argon <task>` |
 | Trackpad, `ctrl+u` / `ctrl+d`, `pageup` / `pagedown` | Scroll the preview. `G` returns to live |
 | `q` | Close the board |
@@ -32,4 +32,6 @@ The preview is a copy of the pane in its own colors. Rex cannot draw one live pa
 
 The list takes the top tenth of the pane and the preview the rest.
 
-A board can run on another machine and show here: `rex block new --host home com.aarnphm.agents.board`. It lists that machine's agents. New agents and opened files go to the selected agent's session on that machine, or to a new session if it has none, and the app switches there. If two laptops are connected and Rex names no owner for the board, the app stays put and the board says which session to look in.
+A board can run on another machine and show here: `rex block new --host home com.aarnphm.agents.board`. It lists that machine's agents. New agents and opened files go to the selected agent's session on that machine, or to a new session if it has none, and the app switches there. If two laptops are connected and Rex does not say which one pressed the key, both apps stay put and the board says which session to look in.
+
+`enter` moves only the app that pressed it. `enter`, `n` and `ctrl+f` are block methods with keys, because a plain key handler does not learn who pressed. Focus inside a session is shared, so two laptops that show the same session still move together.

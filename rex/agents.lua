@@ -89,6 +89,7 @@ local function collect(self)
               session = s.label or "?",
               window_id = w.window_id,
               block_id = b.block_id,
+              focused = w.focused_block_id == b.block_id,
               host = b.host,
             }
             local status, process = term(row, "program_status"), term(row, "process")
@@ -372,25 +373,18 @@ local function reason(err)
   return (tostring(err):gsub("^.- failed: ", ""):gsub("^netapi: ", ""):gsub("%s*%(status=.*$", ""))
 end
 
--- The app showing this board. A block's keys arrive with no client, so ask who owns the pane.
--- A hosted pane may have no owner here. Then use the only app, and never guess between two laptops.
+-- The app that pressed the last key. Two laptops can show one board, so never guess between them.
 local function app_client(self)
-  local listing, err = rex.call("session.list_blocks", { session_id = self.cache.session_id })
+  local apps, listing, err = {}, rex.call("client.list", {})
   if not listing then return nil, reason(err) end
-  local owner
-  for _, b in ipairs(listing.blocks) do
-    if b.block_id == self.id then owner = b.owner end
-  end
-  if owner and not self.cache.hosted then return owner end
-  local apps, clients = {}, rex.call("client.list", {})
-  for _, c in ipairs(clients and clients.clients or {}) do
+  for _, c in ipairs(listing.clients or {}) do
     if c.info and c.info.kind == "app" then
-      if c.client_id == owner then return owner end
+      if c.client_id == self.cache.client then return c.client_id end
       apps[#apps + 1] = c.client_id
     end
   end
-  if self.cache.hosted and #apps == 1 then return apps[1] end
-  return nil, #apps > 1 and "more than one Rex app is connected" or "no Rex app owns this pane"
+  if #apps == 1 then return apps[1] end
+  return nil, #apps == 0 and "no Rex app is connected" or "Rex did not say which app pressed the key"
 end
 
 -- Bring the app that shows this board to a window.
@@ -408,10 +402,12 @@ end
 local function jump(self)
   local row = selected(self)
   if not row then return end
-  local ok, err = rex.call("session.focus_block", { session_id = row.session_id, block_id = row.block_id })
-  if not ok then return notice(self, "jump failed: " .. reason(err)) end
-  if row.session_id == self.cache.session_id then return end
-  ok, err = show(self, row.session_id, row.window_id)
+  -- Focus in a session is shared by every laptop that shows it, so change it only when needed.
+  if not row.focused then
+    local ok, err = rex.call("session.focus_block", { session_id = row.session_id, block_id = row.block_id })
+    if not ok then return notice(self, "jump failed: " .. reason(err)) end
+  end
+  local ok, err = show(self, row.session_id, row.window_id)
   if not ok then notice(self, "app stayed here: " .. reason(err)) end
 end
 
@@ -498,8 +494,13 @@ local function split(self, layout)
   if not ok then notice(self, "could not open a pane: " .. reason(err)) end
 end
 
-local function float(self, layout)
-  local ok, err = create(self, "session.new_layer", { bounds = { 0.08, 0.07, 0.84, 0.86 }, layout = layout }, "agents")
+-- Opened files dock to the left of the board, or float over it.
+local function place(self, line, layout)
+  local method, args = "session.new_split", { direction = "horizontal", side = "before", layout = layout }
+  if line.float then
+    method, args = "session.new_layer", { bounds = { 0.08, 0.07, 0.84, 0.86 }, layout = layout }
+  end
+  local ok, err = create(self, method, args, "agents")
   if not ok then notice(self, "could not open a pane: " .. reason(err)) end
 end
 
@@ -521,8 +522,9 @@ function COMMANDS.open(self, line, rest)
   local file, number = absolute(line.dir, path, line.home), nil
   if entries(line, file) then
     local dir = file:gsub("/%.$", ""):gsub("(.)/+$", "%1")
-    return float(
+    return place(
       self,
+      line,
       { block = { flavor = "com.superlogical.fs.browser", host = line.host, options = { working_dir = dir } } }
     )
   end
@@ -535,7 +537,7 @@ function COMMANDS.open(self, line, rest)
   local command = { "/bin/sh", "-c", 'exec ${VISUAL:-${EDITOR:-vi}} "$@"', "sh" }
   if number then command[#command + 1] = "+" .. number end
   command[#command + 1] = file
-  float(self, shell(line.dir, command, nil, line.host))
+  place(self, line, shell(line.dir, command, nil, line.host))
 end
 
 function COMMANDS.argon(self, line, rest)
@@ -739,6 +741,8 @@ local function run_line(self)
   if name then COMMANDS[name](self, line, rest) end
 end
 
+local function opens_file(line) return not line.target and line.field.text:match "^%s*open%s" ~= nil end
+
 local function line_key(self, ev)
   local line = self.cache.line
   local _, query = mention(line.field.text)
@@ -750,7 +754,8 @@ local function line_key(self, ev)
     line.at = math.min(math.max(1, #line.matches), line.at + 1)
   elseif ev.key == "tab" then
     if accept(line) then complete(self) end
-  elseif ev.key == "enter" then
+  elseif ev.key == "enter" or (ev.key == "ctrl+f" and opens_file(line)) then
+    line.float = ev.key == "ctrl+f"
     -- A path typed in full wins over the highlighted match.
     local typed = query and query ~= "" and not line.host and rex.fs.exists(absolute(line.dir, query))
     for _, match in ipairs(line.host and line.matches or {}) do
@@ -902,6 +907,26 @@ local SHORTCUTS = {
 SHORTCUTS["shift+g"], SHORTCUTS["end"] = follow, follow
 SHORTCUTS.down, SHORTCUTS.up = SHORTCUTS.j, SHORTCUTS.k
 
+local function press(self, ev)
+  if self.cache.line then return line_key(self, ev) end
+  if self.cache.spawn then return spawn_key(self, ev) end
+  local run = SHORTCUTS[ev.key]
+  if run then run(self) end
+end
+
+-- Only a method learns which client pressed its key, so the keys that can move an app are methods.
+local function pressed(title, description, ev)
+  return {
+    title = title,
+    description = description,
+    keys = { ev.key },
+    run = function(self, _, caller)
+      self.cache.client = caller and caller.client_id
+      press(self, ev)
+    end,
+  }
+end
+
 rex.block_type {
   name = "com.aarnphm.agents.board",
   title = "Agents",
@@ -916,12 +941,7 @@ rex.block_type {
   close = stop_walk,
 
   -- One handler, not a keys table: Rex runs keys before key, so shortcuts would eat typed letters.
-  key = function(self, ev)
-    if self.cache.line then return line_key(self, ev) end
-    if self.cache.spawn then return spawn_key(self, ev) end
-    local run = SHORTCUTS[ev.key]
-    if run then run(self) end
-  end,
+  key = press,
 
   on = {
     mouse = function(self, ev)
@@ -930,11 +950,18 @@ rex.block_type {
   },
 
   methods = {
+    enter = pressed("Go or Confirm", "Press enter on the board.", { key = "enter" }),
+    new = pressed("New Agent", "Press n on the board.", { key = "n", text = "n" }),
+    float = pressed(
+      "Open in a Floating Pane",
+      "Press ctrl+f on the board, which opens the typed path in a floating pane.",
+      { key = "ctrl+f" }
+    ),
     list = {
-      description = "Return the agents on this server.",
+      description = "Return the agents on this server, and the client that last pressed enter, n or ctrl+f.",
       run = function(self)
         refresh(self)
-        return { agents = rex.json.array(self.cache.rows) }
+        return { agents = rex.json.array(self.cache.rows), last_client = self.cache.client }
       end,
     },
   },
@@ -947,6 +974,11 @@ rex.block_type {
       { key = "enter", label = "new tab" },
       { key = "s", label = "split" },
       { key = "tab", label = "machine" },
+      { key = "esc", label = "cancel" },
+    } or self.cache.line and opens_file(self.cache.line) and {
+      { key = "enter", label = "dock left" },
+      { key = "ctrl+f", label = "float" },
+      { key = "tab", label = "complete" },
       { key = "esc", label = "cancel" },
     } or self.cache.line and {
       { key = "enter", label = self.cache.line.target and "send" or "run" },
