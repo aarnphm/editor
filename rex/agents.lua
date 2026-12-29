@@ -65,6 +65,23 @@ local function hosted_in(self, session_id)
   return false
 end
 
+-- Where each block of a layer is, as fractions of the tab. A floating layer's rects are relative to the tab too.
+local function places(node, out)
+  if not node then return out end
+  if node.block_id then out[node.block_id] = node.rect end
+  if node.split then
+    places(node.split.before, out)
+    places(node.split.after, out)
+  end
+  return out
+end
+
+local function program(process)
+  local fg = process and process.foreground
+  local name = fg and (basename(fg.argv0) or fg.name)
+  return name and name:gsub("^%-", "") or nil
+end
+
 local function collect(self)
   local rows, list, err = {}, rex.call("session.list", {})
   if not list then return nil, err end
@@ -78,8 +95,21 @@ local function collect(self)
       self.cache.session_id, self.cache.hosted = s.session_id, true
     end
     for _, w in ipairs(view and view.windows or {}) do
+      local panes = {}
       for _, layer in ipairs(w.layers or {}) do
+        local at = places(layer.layout, {})
         for _, b in ipairs(layer.blocks or {}) do
+          local pane = {
+            session_id = s.session_id,
+            window_id = w.window_id,
+            block_id = b.block_id,
+            focused = w.focused_block_id == b.block_id,
+            terminal = b.creator_name == TERM,
+            float = layer.kind ~= "tiled",
+            rect = at[b.block_id] or { 0, 0, 1, 1 },
+            name = b.label or "?",
+          }
+          panes[#panes + 1] = pane
           if b.block_id == self.id then
             self.cache.session_id, self.cache.window_id, self.cache.hosted = s.session_id, w.window_id, false
           end
@@ -95,7 +125,9 @@ local function collect(self)
             local status, process = term(row, "program_status"), term(row, "process")
             local record = most_urgent(status and status.records)
             row.app = identify(record, process)
+            pane.name = row.app or program(process) or pane.name
             if row.app then
+              pane.agent, row.panes = true, panes
               row.state = record and record.state or "unknown"
               row.kind, row.msg = record and record.kind, record and record.msg
               row.since = record and record.updated_at
@@ -183,6 +215,17 @@ local function sgr(now, params)
 end
 
 -- One screen row as styled spans, and the style in effect after it.
+-- The pane that the preview keys act on: the one picked in the agent's tab, or the agent itself.
+local function picked_pane(self)
+  local row = selected(self)
+  local agent
+  for _, pane in ipairs(row and row.panes or {}) do
+    if pane.block_id == self.state.pane then return pane end
+    if pane.block_id == row.block_id then agent = pane end
+  end
+  return agent
+end
+
 local function spans(line, now)
   local out, plain = {}, true
   local function put(text)
@@ -212,32 +255,32 @@ local function last_row(row)
   return tonumber(tostring(err):match "numbered 0 to (%d+)")
 end
 
-local function load_preview(self)
-  local row = selected(self)
-  if not row then
-    self.cache.preview, self.cache.top = nil, nil
-    return
-  end
-  if self.cache.top_of ~= row.block_id then
-    self.cache.top, self.cache.top_of = nil, row.block_id
-  end
-  local top = self.cache.top
-  local size = term(row, "size")
-  local columns = size and size.columns or 80
+-- A pane's text as styled lines, from row `top` of its history or the live screen.
+local function read_pane(self, pane, top)
   local area = { from = { tag = "active", x = 0, y = 0 } }
   if top then
+    local size = term(pane, "size")
     area = {
       from = { tag = "screen", x = 0, y = top },
-      to = { tag = "screen", x = columns - 1, y = math.min(self.cache.last, top + self.cache.height - 1) },
+      to = {
+        tag = "screen",
+        x = (size and size.columns or 80) - 1,
+        y = math.min(self.cache.last, top + self.cache.height - 1),
+      },
     }
   end
-  local out, err = term(row, "format", { format = "vt", trim = true, area = area })
-  if self.state.block_id ~= row.block_id or self.cache.top ~= top then return end
-  if not out and top then
-    -- The history was cleared or trimmed.
-    self.cache.top = nil
-    return load_preview(self)
+  local args, out, err = { format = "vt", trim = true, area = area }, nil, nil
+  if pane.terminal then
+    out, err = term(pane, "format", args)
+  else
+    out, err = rex.call("block.method", {
+      session_id = pane.session_id,
+      block_id = pane.block_id,
+      method = "format",
+      args = args,
+    })
   end
+  if not out and top then return nil end
   local lines, now, blank = {}, {}, nil
   local filled = 0
   for line in ((out and out.content or tostring(err)) .. "\n"):gmatch "(.-)\n" do
@@ -249,7 +292,39 @@ local function load_preview(self)
       lines[i] = nil
     end
   end
-  self.cache.preview = lines
+  return lines
+end
+
+local function load_preview(self)
+  local row, picked = selected(self), picked_pane(self)
+  if not row then
+    self.cache.views, self.cache.top = nil, nil
+    return
+  end
+  if self.cache.top_of ~= picked.block_id then
+    self.cache.top, self.cache.top_of = nil, picked.block_id
+  end
+  local top, views = self.cache.top, {}
+  for _, pane in ipairs(row.panes) do
+    if pane.block_id ~= self.id then
+      local lines = read_pane(self, pane, pane == picked and top or nil)
+      local now = picked_pane(self)
+      if not now or now.block_id ~= picked.block_id or self.cache.top ~= top then return end
+      if not lines then
+        -- The history was cleared or trimmed.
+        self.cache.top = nil
+        return load_preview(self)
+      end
+      views[pane.block_id] = lines
+      -- An editor's text starts at the top. An agent or a shell is most current at the bottom.
+      if pane.terminal and not pane.agent then
+        for _, m in ipairs((term(pane, "modes") or {}).modes or {}) do
+          if m.set and m.name:find "^alt_screen" then lines.head = true end
+        end
+      end
+    end
+  end
+  self.cache.views = views
 end
 
 -- Whether a full-screen program runs in the pane, and whether it takes the mouse.
@@ -287,7 +362,7 @@ local function scroll_agent(self, row, by, page)
 end
 
 local function scroll(self, by, page)
-  local row, height = selected(self), self.cache.height
+  local row, height = picked_pane(self), self.cache.height
   if not row or not height then return end
   if screen_modes(row) then return scroll_agent(self, row, by, page) end
   local last = last_row(row)
@@ -369,8 +444,23 @@ local function move(self, by)
   if #rows == 0 then return end
   local _, i = selected(self)
   self.state.block_id = rows[math.max(1, math.min(#rows, (i or 1) + by))].block_id
+  self.state.pane = nil
   load_preview(self)
   self:redraw()
+end
+
+local function pick_pane(self, block_id)
+  local row = selected(self)
+  self.state.pane = row and block_id ~= row.block_id and block_id or nil
+  load_preview(self)
+  self:redraw()
+end
+
+local function move_pane(self, by)
+  local row, pane = selected(self), picked_pane(self)
+  for i, p in ipairs(row and row.panes or {}) do
+    if p == pane then return pick_pane(self, row.panes[(i - 1 + by) % #row.panes + 1].block_id) end
+  end
 end
 
 -- Rex wraps errors in transport details; keep the part a person can act on.
@@ -405,7 +495,7 @@ local function show(self, session_id, window_id)
 end
 
 local function jump(self)
-  local row = selected(self)
+  local row = picked_pane(self)
   if not row then return end
   -- Focus in a session is shared by every laptop that shows it, so change it only when needed.
   if not row.focused then
@@ -1130,6 +1220,61 @@ local function draw_spawn(menu, frame)
   end
 end
 
+local function draw_pane(self, frame, pane)
+  local lines = self.cache.views and self.cache.views[pane.block_id] or {}
+  local picked = pane == picked_pane(self)
+  if picked then self.cache.height = frame.height end
+  local first = (picked and self.cache.top or lines.head) and 0 or math.max(0, #lines - frame.height)
+  for y = 1, math.min(frame.height, #lines) do
+    frame:print(1, y, table.unpack(lines[first + y]))
+  end
+  if picked and self.cache.top then
+    frame:print_right(1, ACTIVE((" row %d of %d, G for live "):format(self.cache.top + 1, self.cache.last + 1)))
+  end
+end
+
+-- The agent's tab as it is laid out, each pane under a bar with its name. A tab with one pane needs no bar.
+local function draw_tab(self, body, above)
+  local row, picked = selected(self), picked_pane(self)
+  self.cache.boxes = {}
+  if #row.panes == 1 then return draw_pane(self, body, picked) end
+  local width, height = body.width, body.height
+  for _, pane in ipairs(row.panes) do
+    local r = pane.rect
+    local x1, y1 = math.floor(r[1] * width + 0.5), math.floor(r[2] * height + 0.5)
+    local x2, y2 = math.floor((r[1] + r[3]) * width + 0.5), math.floor((r[2] + r[4]) * height + 0.5)
+    if x2 - x1 >= 2 and y2 - y1 >= 1 then
+      local _, cell = body:cut_top(y1)
+      cell = cell:cut_top(y2 - y1)
+      _, cell = cell:cut_left(x1)
+      cell = cell:cut_left(x2 - x1)
+      if pane.float then
+        for y = 1, cell.height do
+          cell:print(1, y, string.rep(" ", cell.width))
+        end
+      end
+      local bar, side
+      bar, cell = cell:cut_top(1)
+      local name = pane.block_id == self.id and "this board" or pane.name
+      bar:print(1, 1, (pane == picked and ACTIVE or TAB)(" " .. name .. " "), BAR(string.rep(" ", bar.width)))
+      if x2 < width then
+        cell, side = cell:cut_left(cell.width - 1)
+        for y = 1, side.height do
+          side:print(1, y, DIM "│")
+        end
+      end
+      if cell.height > 0 then draw_pane(self, cell, pane) end
+      table.insert(self.cache.boxes, 1, { pane.block_id, x1 + 1, y1 + above + 1, x2, y2 + above })
+    end
+  end
+end
+
+local function click(self, ev)
+  for _, box in ipairs(self.cache.boxes or {}) do
+    if ev.x >= box[2] and ev.x <= box[4] and ev.y >= box[3] and ev.y <= box[5] then return pick_pane(self, box[1]) end
+  end
+end
+
 local function age(since)
   local t = since and rex.time.parse(since)
   if not t then return "" end
@@ -1177,6 +1322,8 @@ COMMANDS.q = quit
 local SHORTCUTS = {
   j = function(self) move(self, 1) end,
   k = function(self) move(self, -1) end,
+  l = function(self) move_pane(self, 1) end,
+  h = function(self) move_pane(self, -1) end,
   enter = jump,
   s = prompt,
   x = interrupt,
@@ -1192,6 +1339,8 @@ local SHORTCUTS = {
   G = follow,
 }
 SHORTCUTS["shift+g"], SHORTCUTS["end"] = follow, follow
+SHORTCUTS.right, SHORTCUTS.tab = SHORTCUTS.l, SHORTCUTS.l
+SHORTCUTS.left, SHORTCUTS["shift+tab"] = SHORTCUTS.h, SHORTCUTS.h
 SHORTCUTS.down, SHORTCUTS.up = SHORTCUTS.j, SHORTCUTS.k
 
 local function press(self, ev)
@@ -1251,17 +1400,59 @@ local function find_agent(self, id)
   return found or error("no agent has the block_id " .. id .. "; call list to see them", 0)
 end
 
-local function select_row(self, row)
+-- An agent as the methods return it.
+local function public(row)
+  if not row then return nil end
+  local out, panes = {}, {}
+  for key, value in pairs(row) do
+    out[key] = value
+  end
+  for i, pane in ipairs(row.panes) do
+    panes[i] = { block_id = pane.block_id, name = pane.name, focused = pane.focused }
+  end
+  out.panes = rex.json.array(panes)
+  return out
+end
+
+-- Any pane in an agent's tab, with the agent.
+local function find_pane(self, id)
+  refresh(self)
+  if not id then return picked_pane(self) or error("no agent is selected", 0), selected(self) end
+  local pane, owner
+  for _, row in ipairs(self.cache.rows or {}) do
+    for _, p in ipairs(row.panes) do
+      if id ~= "" and p.block_id:sub(-#id) == id then
+        if pane and pane.block_id ~= p.block_id then error("more than one pane matches " .. id, 0) end
+        -- Two agents can share a tab. A pane that is an agent belongs to itself.
+        if not pane or row.block_id == p.block_id then
+          pane, owner = p, row
+        end
+      end
+    end
+  end
+  if not pane then error("no agent's tab has the block_id " .. id .. "; call list to see them", 0) end
+  return pane, owner
+end
+
+local function select_row(self, row, pane)
   self.state.block_id = row.block_id
+  self.state.pane = pane and pane.block_id ~= row.block_id and pane.block_id or nil
   load_preview(self)
   self:redraw()
-  return { agent = row }
+  return { agent = public(row), pane = self.state.pane }
 end
 
 local function step(by)
   return function(self)
     move(self, by)
-    return { agent = selected(self) }
+    return { agent = public(selected(self)) }
+  end
+end
+
+local function step_pane(by)
+  return function(self)
+    move_pane(self, by)
+    return { agent = public(selected(self)), pane = self.state.pane }
   end
 end
 
@@ -1274,21 +1465,30 @@ local METHODS = {
   list = {
     description = "List the agents on this server, the ones that need a person first. Returns {agents, last_client}. "
       .. "Each agent has block_id, session_id, session, window_id, app, state (blocked, error, done, idle, working or "
-      .. "unknown), kind and msg (what it waits for), since, path, home, and host when it runs on another machine.",
+      .. "unknown), kind and msg (what it waits for), since, path, home, host when it runs on another machine, and "
+      .. "panes: every pane in its tab, such as an editor beside it, each with block_id, name and focused.",
     run = function(self)
       refresh(self)
-      return { agents = rex.json.array(self.cache.rows), last_client = self.cache.client }
+      local agents = {}
+      for i, row in ipairs(self.cache.rows or {}) do
+        agents[i] = public(row)
+      end
+      return { agents = rex.json.array(agents), last_client = self.cache.client }
     end,
   },
   selected = {
-    description = "Return the selected agent, as {agent} in the form that list gives. agent is left out if there is none.",
-    run = function(self) return { agent = selected(self) } end,
+    description = "Return the selected agent, as {agent, pane}. agent has the form that list gives, and is left out if there is "
+      .. "none. pane is the block_id of another pane picked in its tab.",
+    run = function(self) return { agent = public(selected(self)), pane = self.state.pane } end,
   },
   select = {
     title = "Select Agent",
-    description = "Select an agent on the board and preview it. Returns {agent}.",
+    description = "Select an agent on the board, or another pane in its tab, and preview it. Returns {agent, pane}.",
     args = object({ block_id = AGENT }, { "block_id" }),
-    run = function(self, args) return select_row(self, find_agent(self, args.block_id)) end,
+    run = function(self, args)
+      local pane, row = find_pane(self, args.block_id)
+      return select_row(self, row, pane)
+    end,
   },
   select_next = { title = "Select Next Agent", description = "Select the next agent.", run = step(1), repeats = true },
   select_previous = {
@@ -1297,15 +1497,28 @@ local METHODS = {
     run = step(-1),
     repeats = true,
   },
+  select_next_pane = {
+    title = "Select Next Pane",
+    description = "Pick the next pane in the selected agent's tab.",
+    run = step_pane(1),
+    repeats = true,
+  },
+  select_previous_pane = {
+    title = "Select Previous Pane",
+    description = "Pick the previous pane in the selected agent's tab.",
+    run = step_pane(-1),
+    repeats = true,
+  },
   read = {
     description = "Return the last lines of an agent's pane as plain text, as {block_id, state, text}. "
-      .. "A full-screen agent, such as Claude Code, has only its screen.",
+      .. "A full-screen agent, such as Claude Code, has only its screen. block_id can also be another terminal in "
+      .. "an agent's tab, and state is then left out.",
     args = object {
       block_id = AGENT,
       lines = { type = "integer", minimum = 1, maximum = 2000, description = "How many lines. Defaults to 60." },
     },
     run = function(self, args)
-      local row = find_agent(self, args.block_id)
+      local row = (args.block_id and find_pane or find_agent)(self, args.block_id)
       local last = last_row(row)
       local want = args.lines or 60
       -- The rows under the text can be blank, so read more than asked for and keep the end.
@@ -1355,10 +1568,11 @@ local METHODS = {
   },
   go_to = {
     title = "Go to Agent",
-    description = "Show an agent's own pane in the Rex app that last used the board. This changes what a person sees.",
+    description = "Show an agent's pane, or another pane in its tab, in the Rex app that last used the board. Without block_id "
+      .. "it goes to the pane picked on the board. This changes what a person sees.",
     args = object { block_id = AGENT },
     run = function(self, args)
-      local row = find_agent(self, args.block_id)
+      local row = find_pane(self, args.block_id)
       if not row.focused then
         check(rex.call("session.focus_block", { session_id = row.session_id, block_id = row.block_id }))
       end
@@ -1528,6 +1742,8 @@ METHODS.shortcuts = {
     for _, a in ipairs {
       { "select_next", { "j", "down" } },
       { "select_previous", { "k", "up" } },
+      { "select_next_pane", { "l", "right", "tab" } },
+      { "select_previous_pane", { "h", "left", "shift+tab" } },
       { "go_to", { "enter" } },
       { "start", { "n" } },
       { "prompt", { "s" } },
@@ -1599,6 +1815,7 @@ rex.block_type {
     paste = paste,
     mouse = function(self, ev)
       if ev.kind == "wheel" and ev.dy and ev.dy ~= 0 then wheel(self, ev.dy) end
+      if ev.kind == "press" then click(self, ev) end
     end,
   },
 
@@ -1632,6 +1849,7 @@ rex.block_type {
       { key = "esc", label = "cancel" },
     } or {
       { key = "enter", label = "go" },
+      { key = "h/l", label = "pane" },
       { key = "n", label = "new" },
       { key = "s", label = "prompt" },
       { key = "x", label = "interrupt" },
@@ -1689,6 +1907,7 @@ rex.block_type {
     end
     local list, rule
     list, body = body:cut_top(math.min(math.max(3, math.floor(body.height * LIST_SHARE + 0.5)), body.height))
+    local items_height = list.height + 1
     rule, body = body:cut_top(1)
     rule:print(1, 1, DIM(string.rep("─", rule.width)))
     list:list {
@@ -1704,14 +1923,6 @@ rex.block_type {
         "auto",
       },
     }
-    local lines = self.cache.preview or {}
-    self.cache.height = body.height
-    local first = self.cache.top and 0 or math.max(0, #lines - body.height)
-    for y = 1, math.min(body.height, #lines) do
-      body:print(1, y, table.unpack(lines[first + y]))
-    end
-    if self.cache.top then
-      body:print_right(1, ACTIVE((" row %d of %d, G for live "):format(self.cache.top + 1, self.cache.last + 1)))
-    end
+    draw_tab(self, body, items_height)
   end,
 }

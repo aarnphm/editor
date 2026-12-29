@@ -13,7 +13,8 @@ Open the board with `rex block new com.aarnphm.agents.board`. It takes the place
 | Key | Action |
 | --- | --- |
 | `j` / `k` | Select an agent |
-| `enter` | Go to its pane |
+| `h` / `l`, or a click | Pick another pane in its tab, such as an editor beside it |
+| `enter` | Go to the picked pane, or to the agent |
 | `n` | Start an agent in three steps: the agent (`c` for `cl`, `x` for `chat`, `a` for `argon`; `tab` picks the machine), its extra arguments, then the directory. `enter` opens a tab, `ctrl+s` a split, `ctrl+o` a new session named after the agent and the directory, `esc` goes back a step |
 | `s` | Send it a prompt. Refused while it waits on a dialog, because Enter would approve it |
 | `x` | Interrupt it |
@@ -28,7 +29,7 @@ The arguments split like a command line, so quotes work, but nothing in them run
 
 The machines come from the server's host list (`rex api call hosts.list '{}'`). An agent started on one shows in this session and on this board. It starts in the same directory under that machine's home, or in home if that does not exist. `cl` and `chat` are zsh functions, so the machine needs zsh-dix.
 
-The preview is a copy of the pane in its own colors. Rex cannot draw one live pane in two places, so `enter` goes to the real one. A full-screen agent, such as Claude Code, keeps no history in Rex. Scrolling then goes to the agent itself, and its pane moves too.
+The preview is a copy of the agent's whole tab in its own colors, with every pane where it is in the real tab, floating ones too. Panes are cropped to fit: an agent or a shell shows its last lines, an editor its first. Scrolling moves the picked pane. `s`, `x`, `o` and `n` always act on the agent. Rex cannot draw one live pane in two places, so `enter` goes to the real one. A full-screen agent, such as Claude Code, keeps no history in Rex. Scrolling then goes to the agent itself, and its pane moves too.
 
 `icon.svg` is the icon. Rex has no icon field for custom blocks, so the tab title starts with `◳` instead.
 
@@ -51,13 +52,14 @@ rex block call -b BOARD read '{"block_id":"8d84b2e","lines":40}'
 
 | Method | Arguments | What it does |
 | --- | --- | --- |
-| `list` | | Every agent, with its state |
+| `list` | | Every agent, with its state and the panes in its tab |
 | `selected` | | The selected agent |
 | `read` | `block_id`, `lines` | The last lines of a pane as plain text |
 | `machines` | | The names that `start` takes |
 | `shortcuts` | | What a person can do, with the keys and the method for each |
 | `select` | `block_id` | Select an agent |
 | `select_next`, `select_previous` | | Move the selection |
+| `select_next_pane`, `select_previous_pane` | | Pick another pane in the agent's tab |
 | `start` | `agent`, `args`, `prompt`, `machine`, `dir`, `where`, `focus` | Start an agent in a tab, a split or a new session (`where`) |
 | `prompt` | `block_id`, `text`, `replace` | Send a prompt. Refused while the agent waits on a dialog |
 | `interrupt` | `block_id` | Press escape in a working agent |
@@ -66,6 +68,7 @@ rex block call -b BOARD read '{"block_id":"8d84b2e","lines":40}'
 | `scroll`, `follow` | `lines` | Scroll the preview, or return it to live |
 | `reload` | | Read the agents again now |
 
+- `select`, `read` and `go_to` also take another pane in an agent's tab, such as an editor.
 - `block_id` can be the last characters of the id. Without it, a method uses the selected agent, which a person can change at any time, so agents should pass it.
 - `start` and `open` return the new `block_id`. They leave the focus alone unless `focus` is true, so a person who is typing is not interrupted.
 - `prompt` also sends what is already in the input box. After `interrupt`, pass `"replace": true`, because Claude Code puts the interrupted prompt back in the box.
