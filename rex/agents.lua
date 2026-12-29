@@ -64,7 +64,9 @@ local function collect(self)
     for _, w in ipairs(view and view.windows or {}) do
       for _, layer in ipairs(w.layers or {}) do
         for _, b in ipairs(layer.blocks or {}) do
-          if b.block_id == self.id then self.cache.session_id = s.session_id end
+          if b.block_id == self.id then
+            self.cache.session_id, self.cache.window_id = s.session_id, w.window_id
+          end
           if b.creator_name == TERM then
             local row = {
               session_id = s.session_id,
@@ -232,34 +234,67 @@ local function load_preview(self)
   self.cache.preview, self.cache.columns = lines, columns
 end
 
-local function full_screen(row)
+-- Whether a full-screen program runs in the pane, and whether it takes the mouse.
+local function screen_modes(row)
+  local alt, mouse, sgr_format = false, false, false
   local modes = term(row, "modes")
   for _, m in ipairs(modes and modes.modes or {}) do
-    if m.set and m.name:find "^alt_screen" then return true end
+    if m.set and m.name:find "^alt_screen" then alt = true end
+    if m.set and m.name:find "^mouse_event" then mouse = true end
+    if m.set and m.name == "mouse_format_sgr" then sgr_format = true end
   end
-  return false
+  return alt, mouse and sgr_format
 end
 
--- by is in half pages. A full-screen agent keeps no history in Rex, so it gets the page key itself.
-local function scroll(self, by)
+-- A full-screen agent keeps no history in Rex, so it gets the wheel or the page key itself.
+local function scroll_agent(self, row, by, page)
+  local _, mouse = screen_modes(row)
+  if page or not mouse then
+    -- Without the mouse only page keys work, so save wheel lines up to half a page.
+    local half = math.max(1, math.floor(self.cache.height / 2))
+    self.cache.spare = page and 0 or (self.cache.spare or 0) + by
+    if not page and math.abs(self.cache.spare) < half then return end
+    self.cache.spare = 0
+    term(row, "input", { parts = { { key = by < 0 and "page_up" or "page_down" } } })
+  else
+    local size = term(row, "size") or { columns = 80, rows = 24 }
+    local x, y = math.floor(size.columns / 2), math.floor(size.rows / 2)
+    local event = ("\27[<%d;%d;%dM"):format(by < 0 and 64 or 65, x, y)
+    term(row, "input", { parts = { { text = event:rep(math.min(math.abs(by), 50)) } } })
+  end
+  self:after(0.1, function()
+    load_preview(self)
+    self:redraw()
+  end)
+end
+
+local function scroll(self, by, page)
   local row, height = selected(self), self.cache.height
   if not row or not height then return end
-  if full_screen(row) then
-    term(row, "input", { parts = { { key = by < 0 and "page_up" or "page_down" } } })
-    self:after(0.2, function()
-      load_preview(self)
-      self:redraw()
-    end)
-    return
-  end
+  if screen_modes(row) then return scroll_agent(self, row, by, page) end
   local last = last_row(row)
   if not last then return end
   local bottom = math.max(0, last - height + 1)
-  local top = math.max(0, (self.cache.top or bottom) + by * math.max(1, math.floor(height / 2)))
+  local top = math.max(0, (self.cache.top or bottom) + by)
   self.cache.last = last
   self.cache.top = top < bottom and top or nil
   load_preview(self)
   self:redraw()
+end
+
+local function scroll_half(self, by) scroll(self, by * math.max(1, math.floor((self.cache.height or 2) / 2)), true) end
+
+-- A trackpad sends events faster than a pane can be read, so add them up while one read runs.
+local function wheel(self, dy)
+  self.cache.wheel = (self.cache.wheel or 0) + dy
+  if self.cache.wheeling then return end
+  self.cache.wheeling = true
+  while self.cache.wheel ~= 0 do
+    local by = self.cache.wheel
+    self.cache.wheel = 0
+    pcall(scroll, self, by)
+  end
+  self.cache.wheeling = false
 end
 
 local function follow(self)
@@ -409,25 +444,58 @@ local function split(self, layout)
   if not ok then notice(self, "could not open a pane: " .. reason(err)) end
 end
 
-function COMMANDS.open(self, dir, rest, host, home)
+local function float(self, layout)
+  local ok, err = rex.call("session.new_layer", {
+    session_id = self.cache.session_id,
+    window_id = self.cache.window_id,
+    bounds = { 0.08, 0.07, 0.84, 0.86 },
+    focus = true,
+    layout = layout,
+  })
+  if not ok then notice(self, "could not open a pane: " .. reason(err)) end
+end
+
+-- Entries of a directory on the line's machine, or nil if path is not a directory.
+local function entries(line, path)
+  if not line.host then return rex.fs.list(path) end
+  local out = term(line.row, "list_dir", { path = path, files = true })
+  if not out or out.status ~= "ok" then return nil end
+  local found = {}
+  for i, e in ipairs(out.entries or {}) do
+    found[i] = { name = e.name, kind = e.file and "file" or "directory" }
+  end
+  return found
+end
+
+function COMMANDS.open(self, line, rest)
   local path = rest:gsub("^@", "")
   if path == "" then return notice(self, "usage: open @path") end
-  local file, line = absolute(dir, path, home), nil
-  if host or not rex.fs.exists(file) then
-    local bare, number = file:match "^(.-):(%d+)$"
+  local file, number = absolute(line.dir, path, line.home), nil
+  if entries(line, file) then
+    local dir = file:gsub("/%.$", ""):gsub("(.)/+$", "%1")
+    return float(
+      self,
+      { block = { flavor = "com.superlogical.fs.browser", host = line.host, options = { working_dir = dir } } }
+    )
+  end
+  if line.host or not rex.fs.exists(file) then
+    local bare, digits = file:match "^(.-):(%d+)$"
     if bare then
-      file, line = bare, number
+      file, number = bare, digits
     end
   end
   local command = { "/bin/sh", "-c", 'exec ${VISUAL:-${EDITOR:-vi}} "$@"', "sh" }
-  if line then command[#command + 1] = "+" .. line end
+  if number then command[#command + 1] = "+" .. number end
   command[#command + 1] = file
-  split(self, shell(dir, command, nil, host))
+  float(self, shell(line.dir, command, nil, line.host))
 end
 
-function COMMANDS.argon(self, dir, rest, host)
+function COMMANDS.argon(self, line, rest)
   if rest == "" then return notice(self, "usage: argon <task>, with @path for files") end
-  split(self, shell(dir, { "argon", "--workspace", dir, "--browser", "none", "--", rest }, EXIT_KEEP, host))
+  split(
+    self,
+    shell(line.dir, { "argon", "--workspace", line.dir, "--browser", "none", "--", rest }, EXIT_KEEP, line.host)
+  )
 end
 
 -- The @path being typed at the end of the line, and the text before it.
@@ -439,8 +507,9 @@ local function mention(text)
 end
 
 local function rank(path, query)
-  local name, q = (basename(path) or path):lower(), query:lower()
-  if name == q then
+  local bare, q = path:lower():gsub("/$", ""), query:lower():gsub("/$", "")
+  local name = basename(bare) or bare
+  if name == q or bare == q then
     return 0
   elseif name:sub(1, #q) == q then
     return 1
@@ -450,11 +519,13 @@ local function rank(path, query)
   return 3
 end
 
-local function list_dir(dir, query)
+local function list_dir(line, query)
   local parent, name = query:match "^(.*/)([^/]*)$"
-  if not parent then return {} end
+  if not parent then
+    parent, name = "", query
+  end
   local found = {}
-  for _, e in ipairs(rex.fs.list(absolute(dir, parent)) or {}) do
+  for _, e in ipairs(entries(line, absolute(line.dir, parent, line.home)) or {}) do
     if e.name:sub(1, #name):lower() == name:lower() then
       found[#found + 1] = parent .. e.name .. (e.kind == "directory" and "/" or "")
     end
@@ -463,14 +534,25 @@ local function list_dir(dir, query)
 end
 
 -- Walk the tree once per command line and search that list on each key: the walk is the slow part.
+-- It runs in the background, because Rex holds this block's keys while a call waits.
 -- Short paths go first, so the match limit drops the deep ones.
-local LIST = [[
+local WALK = [[
 mkdir -p "${1%/*}" || exit 1
-if command -v fd >/dev/null; then
-  fd --type f --hidden --exclude .git --strip-cwd-prefix
-else
-  rg --no-config --files --hidden --glob '!.git'
-fi 2>/dev/null | awk '{ print length "\t" $0 }' | LC_ALL=C sort -n | cut -f2- >"$1"
+set -m # its own process group, or Rex ends the walk with this call
+(
+  if command -v fd >/dev/null; then
+    fd --type f --type d --hidden --exclude .git --strip-cwd-prefix
+  else
+    rg --no-config --files --hidden --glob '!.git'
+  fi | awk '{ print length "\t" $0 }' | LC_ALL=C sort -n | cut -f2- >"$1.part"
+  mv "$1.part" "$1"
+) >/dev/null 2>&1 </dev/null &
+echo $!
+]]
+
+local STOP = [[
+[ -z "$2" ] || kill -- "-$2" 2>/dev/null
+rm -f "$1" "$1.part"
 ]]
 
 -- The query is a regex. While it is still an invalid one, match it as plain text.
@@ -483,7 +565,7 @@ rg --no-config --ignore-case --max-count 2000 -e "$2" "$1" 2>/dev/null
 local function sh(self, script, args, dir)
   self.cache.env = self.cache.env or { PATH = rex.exec.login_path() }
   local out = rex.exec(
-    { "/bin/sh", "-c", script, "sh", table.unpack(args) },
+    { "/bin/bash", "-c", script, "sh", table.unpack(args) },
     { cwd = dir, env = self.cache.env, timeout = 10 }
   )
   return out and out.ok and out.stdout or nil
@@ -491,20 +573,39 @@ end
 
 local function index_file(self) return rex.fs.home_dir() .. "/.cache/rex-agents/" .. self.id:gsub("%W", "-") end
 
-local function find_files(self, line, query)
-  if query:match "^[/~]" then return list_dir(line.dir, query) end
-  local index = index_file(self)
-  if not line.listed then
-    -- Keys typed during the walk wait for it.
-    if line.listing then return {}, true end
-    line.listing = true
-    line.listed = sh(self, LIST, { index }, line.dir) ~= nil
-    line.listing = false
-    if not line.listed then return nil end
-    self:after(0, function() line.again(self) end)
-    return {}, true
+local function stop_walk(self)
+  if not self.cache.walk then return end
+  local index, pid = self.cache.walk.index, self.cache.walk.pid
+  self.cache.walk = nil
+  sh(self, STOP, { index, pid or "" })
+end
+
+-- Home and / are too large to walk, so paths there complete one level at a time.
+local function start_walk(self, line)
+  if line.host or line.dir == rex.fs.home_dir() or line.dir == "/" then return end
+  self.cache.walks = (self.cache.walks or 0) + 1
+  local index = index_file(self) .. "-" .. self.cache.walks
+  local pid = sh(self, WALK, { index }, line.dir)
+  self.cache.walk = { index = index, pid = pid and pid:match "%d+" }
+  line.index = index
+  -- Complete again when the list is ready, and not before: that would move the selection.
+  local function wait()
+    if self.cache.line ~= line then return end
+    if rex.fs.exists(index) then return line.again() end
+    self:after(0.3, wait)
   end
-  local out = sh(self, FIND, { index, query }, line.dir)
+  self:after(0.3, wait)
+end
+
+local function find_files(self, line, query)
+  if line.host or query:match "^[/~]" then return list_dir(line, query) end
+  if not line.index and not line.walked then
+    line.walked = true
+    start_walk(self, line)
+  end
+  if not line.index then return list_dir(line, query) end
+  if not rex.fs.exists(line.index) then return list_dir(line, query) end
+  local out = sh(self, FIND, { line.index, query }, line.dir)
   if not out then return nil end
   local found = {}
   for path in out:gmatch "[^\n]+" do
@@ -518,18 +619,13 @@ local function complete(self)
   local head, query = mention(line.field.text)
   line.serial = line.serial + 1
   local serial = line.serial
-  -- rex.fs and rex.exec see this machine only.
-  if not head or line.host then
+  if not head then
     line.matches, line.at = {}, 1
     return self:redraw()
   end
   self:after(0.08, function()
     if self.cache.line ~= line or line.serial ~= serial then return end
-    local ok, found, pending = pcall(find_files, self, line, query)
-    if pending then
-      line.problem = "Listing files in " .. line.dir
-      return self:redraw()
-    end
+    local ok, found = pcall(find_files, self, line, query)
     if self.cache.line ~= line or line.serial ~= serial then return end
     line.problem = (not ok or not found) and "file search failed" or nil
     found = ok and found or {}
@@ -548,6 +644,7 @@ local function complete(self)
 end
 
 local function open_line(self, text, target)
+  stop_walk(self)
   local row = selected(self)
   self.cache.line = {
     field = rex.tui.field { text = text },
@@ -555,14 +652,12 @@ local function open_line(self, text, target)
     dir = workdir(self),
     host = row and row.host,
     home = row and row.home,
-    problem = row and row.host and "On another machine, so paths do not complete.",
+    row = row,
     matches = {},
     at = 1,
     serial = 0,
   }
-  self.cache.line.again = function()
-    if self.cache.line then complete(self) end
-  end
+  self.cache.line.again = function() complete(self) end
   complete(self)
 end
 
@@ -593,7 +688,7 @@ local function run_line(self)
   if name and not COMMANDS[name] then return notice(self, "unknown command: " .. name) end
   self.cache.line = nil
   self:redraw()
-  if name then COMMANDS[name](self, line.dir, rest, line.host, line.home) end
+  if name then COMMANDS[name](self, line, rest) end
 end
 
 local function line_key(self, ev)
@@ -610,6 +705,9 @@ local function line_key(self, ev)
   elseif ev.key == "enter" then
     -- A path typed in full wins over the highlighted match.
     local typed = query and query ~= "" and not line.host and rex.fs.exists(absolute(line.dir, query))
+    for _, match in ipairs(line.host and line.matches or {}) do
+      typed = typed or match == query or match == query .. "/"
+    end
     if query and not line.target and not typed and not query:match ":%d+$" then accept(line) end
     run_line(self)
   elseif line.field:key(ev) then
@@ -746,10 +844,10 @@ local SHORTCUTS = {
   o = function(self) open_line(self, "open @") end,
   [":"] = function(self) open_line(self, "") end,
   q = function(self) self:close() end,
-  ["ctrl+u"] = function(self) scroll(self, -1) end,
-  ["ctrl+d"] = function(self) scroll(self, 1) end,
-  pageup = function(self) scroll(self, -2) end,
-  pagedown = function(self) scroll(self, 2) end,
+  ["ctrl+u"] = function(self) scroll_half(self, -1) end,
+  ["ctrl+d"] = function(self) scroll_half(self, 1) end,
+  pageup = function(self) scroll_half(self, -2) end,
+  pagedown = function(self) scroll_half(self, 2) end,
   G = follow,
 }
 SHORTCUTS["shift+g"], SHORTCUTS["end"] = follow, follow
@@ -766,7 +864,7 @@ rex.block_type {
     self:every(2, function() refresh(self) end)
   end,
 
-  close = function(self) rex.exec({ "/bin/rm", "-f", index_file(self) }, { timeout = 2 }) end,
+  close = stop_walk,
 
   -- One handler, not a keys table: Rex runs keys before key, so shortcuts would eat typed letters.
   key = function(self, ev)
@@ -775,6 +873,12 @@ rex.block_type {
     local run = SHORTCUTS[ev.key]
     if run then run(self) end
   end,
+
+  on = {
+    mouse = function(self, ev)
+      if ev.kind == "wheel" and ev.dy and ev.dy ~= 0 then wheel(self, ev.dy) end
+    end,
+  },
 
   methods = {
     list = {
