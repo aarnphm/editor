@@ -348,6 +348,11 @@ local function refresh(self)
   end
 end
 
+-- The first refresh runs before Rex places the board, so a new board does not know its session yet.
+local function locate(self)
+  if not self.cache.session_id then refresh(self) end
+end
+
 local function notice(self, text)
   self.cache.notice = text
   self:redraw()
@@ -468,6 +473,7 @@ end
 -- Create blocks where they can be seen: beside this board, or for a hosted board in a session on its own machine.
 -- With quiet, nothing takes focus: an agent asked for the pane, and a person may be typing.
 local function create(self, method, args, label, quiet)
+  locate(self)
   local row = self.cache.hosted and (selected(self) or self.cache.spare)
   if self.cache.hosted then
     if not row then
@@ -564,8 +570,9 @@ function COMMANDS.argon(self, line, rest)
 end
 
 -- The @path being typed at the end of the line, and the text before it.
-local function mention(text)
-  local head, query = text:match "^(open%s+@)(.*)$"
+local function mention(line)
+  local text = line.field.text
+  local head, query = text:match(line.target and "^(open%s+@)(.*)$" or "^(%s*open%s+@?)(.*)$")
   if head then return head, query end
   head, query = text:match "^(.*%s@)(%S*)$"
   return head, query
@@ -679,11 +686,31 @@ local function find_files(self, line, query)
   return found
 end
 
+-- What the command line offers before the first space.
+local USAGE = {
+  { "open", "a file or a directory" },
+  { "argon", "start Argon with a task" },
+  { "cl", "start Claude Code with a prompt" },
+  { "chat", "start Codex with a prompt" },
+}
+
 local function complete(self)
   local line = self.cache.line
-  local head, query = mention(line.field.text)
+  local head, query = mention(line)
   line.serial = line.serial + 1
   local serial = line.serial
+  local typed = not line.target and line.field.text:match "^%s*(%S*)$"
+  line.names = nil
+  if typed then
+    line.names, line.matches, line.at = {}, {}, 1
+    for _, u in ipairs(USAGE) do
+      if u[1]:sub(1, #typed) == typed then
+        line.names[#line.names + 1] = u[1]
+        line.matches[#line.matches + 1] = ("%-6s %s"):format(u[1], u[2])
+      end
+    end
+    return self:redraw()
+  end
   if not head then
     line.matches, line.at = {}, 1
     return self:redraw()
@@ -735,7 +762,12 @@ local function prompt(self)
 end
 
 local function accept(line)
-  local head = mention(line.field.text)
+  if line.names then
+    local name = line.names[line.at]
+    if name then line.field.text = name .. " " end
+    return name
+  end
+  local head = mention(line)
   local match = line.matches[line.at]
   if head and match then line.field.text = head .. match end
   return match
@@ -750,7 +782,9 @@ local function run_line(self)
     return notice(self, ok and "sent" or ("not sent: " .. reason(err)))
   end
   local name, rest = line.field.text:match "^%s*(%S+)%s*(.-)%s*$"
-  if name and not COMMANDS[name] then return notice(self, "unknown command: " .. name) end
+  if name and not COMMANDS[name] then
+    return notice(self, "unknown command: " .. name .. " (use open, argon, cl or chat)")
+  end
   self.cache.line = nil
   self:redraw()
   if name then COMMANDS[name](self, line, rest) end
@@ -760,7 +794,7 @@ local function opens_file(line) return not line.target and line.field.text:match
 
 local function line_key(self, ev)
   local line = self.cache.line
-  local _, query = mention(line.field.text)
+  local _, query = mention(line)
   if ev.key == "esc" or ev.key == "ctrl+c" then
     self.cache.line = nil
   elseif ev.key == "up" or ev.key == "ctrl+p" then
@@ -770,6 +804,11 @@ local function line_key(self, ev)
   elseif ev.key == "tab" then
     if accept(line) then complete(self) end
   elseif ev.key == "enter" or (ev.key == "ctrl+f" and opens_file(line)) then
+    -- Enter on a command name completes it, and the line then asks for the rest.
+    if line.names and #line.names > 0 then
+      accept(line)
+      return complete(self)
+    end
     line.float = ev.key == "ctrl+f"
     -- A path typed in full wins over the highlighted match.
     local typed = query and query ~= "" and not line.host and rex.fs.exists(absolute(line.dir, query))
@@ -853,6 +892,13 @@ local function launch(self, agent, host, dir, beside, quiet, task)
   return made, err
 end
 
+for i, name in ipairs { "cl", "chat" } do
+  COMMANDS[name] = function(self, line, rest)
+    local host = { id = line.host, label = line.host and "the selected agent's machine" }
+    launch(self, SPAWN[i], host, line.dir, true, false, rest ~= "" and rest or nil)
+  end
+end
+
 local function spawn(self, beside)
   local menu = self.cache.spawn
   self.cache.spawn = nil
@@ -925,6 +971,38 @@ local function age(since)
   return math.floor(s / 3600) .. "h"
 end
 
+local function alone(self)
+  local view = rex.call("session.view", { session_id = self.cache.session_id })
+  for _, w in ipairs(view and view.windows or {}) do
+    if w.window_id == self.cache.window_id then
+      for _, b in ipairs(w.layers[1].blocks or {}) do
+        if b.block_id ~= self.id then return false end
+      end
+      return true
+    end
+  end
+  return false
+end
+
+-- Rex closes a tab with its last pane, so a board that has the tab to itself leaves a shell there.
+local function quit(self)
+  locate(self)
+  if self.cache.hosted then
+    -- The tab is on another server, which this one cannot see.
+    if os.time() - (self.cache.quit_at or 0) > 3 then
+      self.cache.quit_at = os.time()
+      return notice(self, "q again to close; if the board is alone in its tab, the tab closes too")
+    end
+  elseif alone(self) then
+    local layout = { block = { flavor = TERM .. ".shell" } }
+    local made, err = create(self, "session.new_split", { direction = "horizontal", side = "after", layout = layout })
+    if not made then return notice(self, "not closed, no shell to leave in the tab: " .. reason(err)) end
+  end
+  self:close()
+end
+
+COMMANDS.q = quit
+
 local SHORTCUTS = {
   j = function(self) move(self, 1) end,
   k = function(self) move(self, -1) end,
@@ -935,7 +1013,7 @@ local SHORTCUTS = {
   n = spawn_menu,
   o = function(self) open_line(self, "open @") end,
   [":"] = function(self) open_line(self, "") end,
-  q = function(self) self:close() end,
+  q = quit,
   ["ctrl+u"] = function(self) scroll_half(self, -1) end,
   ["ctrl+d"] = function(self) scroll_half(self, 1) end,
   pageup = function(self) scroll_half(self, -2) end,
@@ -948,7 +1026,7 @@ SHORTCUTS.down, SHORTCUTS.up = SHORTCUTS.j, SHORTCUTS.k
 local function press(self, ev)
   if self.cache.line then return line_key(self, ev) end
   if self.cache.spawn then return spawn_key(self, ev) end
-  local run = SHORTCUTS[ev.key]
+  local run = SHORTCUTS[ev.key] or SHORTCUTS[ev.text]
   if run then run(self) end
 end
 

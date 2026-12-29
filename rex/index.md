@@ -18,9 +18,9 @@ Open the board with `rex block new com.aarnphm.agents.board`. After an edit, run
 | `s` | Send it a prompt. Refused while it waits on a dialog, because Enter would approve it |
 | `x` | Interrupt it |
 | `o` | `open @path[:line]` in `$VISUAL` or `$EDITOR`. `enter` docks it to the left of the board, `ctrl+f` floats it. A directory opens in the Rex file browser |
-| `:` | Command line: `open @path`, `argon <task>` |
+| `:` | Command line. It lists the commands: `open path`, `argon task`, `cl prompt` and `chat prompt`. `tab` or `enter` completes a name. Agents start in a split. `:q` quits |
 | Trackpad, `ctrl+u` / `ctrl+d`, `pageup` / `pagedown` | Scroll the preview. `G` returns to live |
-| `q` | Close the board |
+| `q` | Close the board. If it is alone in its tab, a shell takes its place, so the tab stays. A board that runs on another machine cannot see the tab, so it asks for a second `q` |
 
 Paths start at the selected agent's directory. `~/` and `/` also work. Tab completes a path. Enter takes the highlighted match unless the typed path exists. `fd` lists the tree once, in the background, when the command line opens (`rg --files` if there is no `fd`), and `rg` matches what you type as a regex. Until the list is ready, in the home directory, and on another machine, paths complete one directory at a time.
 
