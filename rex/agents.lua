@@ -909,10 +909,36 @@ local function spawn_dir(menu)
   return inside and "~" .. menu.dir:sub(#menu.home + 1) or "~"
 end
 
-local function launch(self, agent, host, dir, beside, quiet, task, args)
+-- A session of its own, named after the agent and the directory. Unless quiet, the app switches to it.
+local function new_session(self, label, layout, quiet)
+  local taken, name, n = {}, label, 1
+  for _, session in ipairs((rex.call("session.list", {}) or {}).sessions or {}) do
+    taken[session.label or ""] = true
+  end
+  while taken[label] do
+    n = n + 1
+    label = name .. " " .. n
+  end
+  local made, err = rex.call("session.create", { label = label, initial_windows = { { layout = layout } } })
+  if not made then
+    notice(self, "could not make a session: " .. reason(err))
+    return nil, err
+  end
+  if not quiet then
+    local shown, why = show(self, made.session_id, made.initial_windows[1].window_id)
+    if not shown then notice(self, "started in session " .. label .. ": " .. reason(why)) end
+  end
+  return made
+end
+
+-- where is "tab", "split" or "session".
+local function launch(self, agent, host, dir, where, quiet, task, args)
   local command = { "zsh", "-ic", PREPARE .. agent.run, "zsh", dir, task or "", args or "" }
   local layout = shell(nil, command, EXIT_KEEP, host.id)
-  if beside then return split(self, layout, quiet) end
+  if where == "split" then return split(self, layout, quiet) end
+  if where == "session" then
+    return new_session(self, agent.label .. " " .. (dir:match "([^/]+)/*$" or "/"), layout, quiet)
+  end
   local label = host.id and (agent.label .. " @ " .. host.label) or agent.label
   local made, err = create(self, "session.new_window", { window_label = label, layout = layout }, agent.label, quiet)
   if not made then notice(self, "could not start " .. agent.label .. " on " .. host.label .. ": " .. reason(err)) end
@@ -922,7 +948,7 @@ end
 for i, name in ipairs { "cl", "chat" } do
   COMMANDS[name] = function(self, line, rest)
     local host = { id = line.host, label = line.host and "the selected agent's machine" }
-    launch(self, SPAWN[i], host, line.dir, true, false, rest ~= "" and rest or nil)
+    launch(self, SPAWN[i], host, line.dir, "split", false, rest ~= "" and rest or nil)
   end
 end
 
@@ -969,7 +995,7 @@ local function spawn_step(self, step)
   spawn_complete(self)
 end
 
-local function spawn(self, beside)
+local function spawn(self, where)
   local menu = self.cache.spawn
   local base, dir = menu.place, menu.path.text:match "^%s*(.-)%s*$"
   if dir == "" then dir = "~" end
@@ -980,7 +1006,7 @@ local function spawn(self, beside)
   end
   self.cache.spawn = nil
   self:redraw()
-  launch(self, SPAWN[menu.at], menu.hosts[menu.host], dir, beside, false, nil, menu.args.text)
+  launch(self, SPAWN[menu.at], menu.hosts[menu.host], dir, where, false, nil, menu.args.text)
 end
 
 local function pick_agent(self, key)
@@ -1009,13 +1035,11 @@ end
 
 local function pick_dir(self, ev)
   local menu, key = self.cache.spawn, ev.key
-  if key == "enter" then
+  local where = ({ enter = "tab", ["ctrl+s"] = "split", ["ctrl+o"] = "session" })[key]
+  if where then
     -- A match chosen with the arrows wins over the typed path.
     if menu.pick > 0 then menu.path.text = menu.matches[menu.pick] end
-    return spawn(self)
-  elseif key == "ctrl+s" then
-    if menu.pick > 0 then menu.path.text = menu.matches[menu.pick] end
-    return spawn(self, true)
+    return spawn(self, where)
   elseif key == "down" or key == "ctrl+n" then
     menu.pick = math.min(#menu.matches, menu.pick + 1)
   elseif key == "up" or key == "ctrl+p" then
@@ -1379,7 +1403,11 @@ local METHODS = {
         minLength = 1,
         description = "Its first prompt. argon needs this to do a task; without it, argon opens its task list.",
       },
-      where = { type = "string", enum = { "tab", "split" }, description = "Defaults to tab." },
+      where = {
+        type = "string",
+        enum = { "tab", "split", "session" },
+        description = "A tab or a split in the board's session, or a new session. Defaults to tab.",
+      },
       focus = FOCUS,
     }, { "agent" }),
     run = function(self, args)
@@ -1399,7 +1427,7 @@ local METHODS = {
       end
       local dir = args.dir or spawn_dir(menu)
       local made, err =
-        launch(self, agent, menu.hosts[menu.host], dir, args.where == "split", not args.focus, args.prompt, args.args)
+        launch(self, agent, menu.hosts[menu.host], dir, args.where or "tab", not args.focus, args.prompt, args.args)
       return { block_id = new_block(check(made, err)) }
     end,
   },
@@ -1555,6 +1583,7 @@ rex.block_type {
     } or menu and {
       { key = "enter", label = "new tab" },
       { key = "ctrl+s", label = "split" },
+      { key = "ctrl+o", label = "new session" },
       { key = "tab", label = "complete" },
       { key = "esc", label = "back" },
     } or self.cache.line and opens_file(self.cache.line) and {

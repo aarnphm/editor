@@ -14,7 +14,7 @@ Open the board with `rex block new com.aarnphm.agents.board`. After an edit, run
 | --- | --- |
 | `j` / `k` | Select an agent |
 | `enter` | Go to its pane |
-| `n` | Start an agent in three steps: the agent (`c` for `cl`, `x` for `chat`, `a` for `argon`; `tab` picks the machine), its extra arguments, then the directory. `enter` opens a tab, `ctrl+s` a split, `esc` goes back a step |
+| `n` | Start an agent in three steps: the agent (`c` for `cl`, `x` for `chat`, `a` for `argon`; `tab` picks the machine), its extra arguments, then the directory. `enter` opens a tab, `ctrl+s` a split, `ctrl+o` a new session named after the agent and the directory, `esc` goes back a step |
 | `s` | Send it a prompt. Refused while it waits on a dialog, because Enter would approve it |
 | `x` | Interrupt it |
 | `o` | `open @path[:line]` in `$VISUAL` or `$EDITOR`. `enter` docks it to the left of the board, `ctrl+f` floats it. A directory opens in the Rex file browser |
@@ -58,7 +58,7 @@ rex block call -b BOARD read '{"block_id":"8d84b2e","lines":40}'
 | `shortcuts` | | What a person can do, with the keys and the method for each |
 | `select` | `block_id` | Select an agent |
 | `select_next`, `select_previous` | | Move the selection |
-| `start` | `agent`, `args`, `prompt`, `machine`, `dir`, `where`, `focus` | Start an agent in a tab or a split |
+| `start` | `agent`, `args`, `prompt`, `machine`, `dir`, `where`, `focus` | Start an agent in a tab, a split or a new session (`where`) |
 | `prompt` | `block_id`, `text`, `replace` | Send a prompt. Refused while the agent waits on a dialog |
 | `interrupt` | `block_id` | Press escape in a working agent |
 | `open` | `path`, `block_id`, `where`, `focus` | Open a file in the editor or a directory in the file browser, docked left or floating |
