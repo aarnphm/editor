@@ -24,3 +24,5 @@ globals:
       - type: table
   assert:
     any: true
+  rex:
+    any: true
