@@ -86,6 +86,7 @@ end
 local function collect(self)
   local rows, list, err = {}, rex.call("session.list", {})
   if not list then return nil, err end
+  local open = {}
   local spare
   for _, s in ipairs(list.sessions) do
     local view = rex.call("session.view", { session_id = s.session_id })
@@ -100,6 +101,7 @@ local function collect(self)
       for _, layer in ipairs(w.layers or {}) do
         local at = places(layer.layout, {})
         for _, b in ipairs(layer.blocks or {}) do
+          open[b.block_id] = true
           local pane = {
             session_id = s.session_id,
             window_id = w.window_id,
@@ -126,15 +128,23 @@ local function collect(self)
             local status, process = term(row, "program_status"), term(row, "process")
             local record = most_urgent(status and status.records)
             row.app = identify(record, process)
+            local given = self.state.tasks and self.state.tasks[b.block_id]
+            local ended = given and not row.app and process and not process.foreground and process.last_exit
+            if ended then
+              row.app, row.exit_code = given.agent, ended.exit_code
+            end
             pane.name = row.app or program(process) or pane.name
             if row.app then
               pane.agent, row.panes = true, panes
-              row.state = record and record.state or "unknown"
+              row.state = record and record.state or ended and "done" or "unknown"
               row.kind, row.msg = record and record.kind, record and record.msg
               row.since = record and record.updated_at
               row.path = process and process.foreground and process.foreground.cwd
+              if ended then row.path = given.dir end
               row.cwd = basename(row.path)
               row.home = process and process.home
+              row.task = given
+                and { task = given.task, checks = rex.json.array(given.checks), verdict = given.verdict }
               rows[#rows + 1] = row
             end
           end
@@ -147,7 +157,7 @@ local function collect(self)
     if x ~= y then return x < y end
     return a.block_id < b.block_id
   end)
-  self.cache.spare = spare
+  self.cache.spare, self.cache.open = spare, open
   return rows
 end
 
@@ -288,10 +298,11 @@ local function read_pane(self, pane, top, left)
     })
   end
   if not out and top then return nil end
-  local lines, now, blank = {}, {}, nil
+  local lines, now, blank = { blank = {} }, {}, nil
   local filled = 0
   for line in ((out and out.content or tostring(err)) .. "\n"):gmatch "(.-)\n" do
     lines[#lines + 1], now, blank = spans(line, now)
+    lines.blank[#lines] = blank
     if not blank then filled = #lines end
   end
   if not top then
@@ -405,6 +416,8 @@ local function follow(self)
   self:redraw()
 end
 
+local watch_tasks
+
 local function refresh(self)
   if self.cache.busy then
     self.cache.again = true
@@ -424,6 +437,7 @@ local function refresh(self)
     end
     self:set_title(ICON .. (waiting > 0 and (" Agents (" .. waiting .. " waiting)") or " Agents"))
     load_preview(self)
+    watch_tasks(self)
   end
   self:redraw()
   if self.cache.again then
@@ -512,7 +526,7 @@ local function read_typed(self)
     end
   end
   for i = #lines + 1, y or 0 do
-    lines[i] = {}
+    lines[i], lines.blank[i] = {}, true
   end
   if self.cache.views then self.cache.views[typing.block_id] = lines end
   self:redraw()
@@ -607,11 +621,29 @@ local function send_prompt(row, text, replace)
   return term(row, "input", { parts = parts })
 end
 
+-- In vim mode the first escape only leaves insert mode, so press again if the agent still runs a second later.
+-- A second escape to a stopped Claude Code would open its rewind menu, so look at the screen too.
+local function escape(self, row)
+  local key = { parts = { { key = "escape" } } }
+  local ok, err = term(row, "input", key)
+  if not ok then return nil, err end
+  local given = self.state.tasks and self.state.tasks[row.block_id]
+  if given then given.interrupted = true end
+  self:after(1, function()
+    local record = most_urgent((term(row, "program_status") or {}).records)
+    local screen = term(row, "format", { trim = true })
+    if record and record.state == "working" and screen and screen.content:find("esc to interrupt", 1, true) then
+      term(row, "input", key)
+    end
+  end)
+  return ok
+end
+
 local function interrupt(self)
   local row = selected(self)
   if not row then return end
   if row.state ~= "working" then return notice(self, "only a working agent can be interrupted") end
-  local ok, err = term(row, "input", { parts = { { key = "escape" } } })
+  local ok, err = escape(self, row)
   notice(self, ok and "sent escape" or ("not sent: " .. reason(err)))
 end
 
@@ -935,22 +967,34 @@ local function accept(line)
   return match
 end
 
--- The router takes a few seconds, so it runs in the background and leaves its answer in a file.
+-- A model takes a few seconds, so the router runs in the background and leaves its answer in a file.
 local ROUTE = [[
 mkdir -p "${1%/*}" || exit 1
 set -m
 (
-  printf %s "$2" | "$HOME/.config/nvim/rex/route" >"$1.part" 2>"$1.err" || { printf 'error '; tail -n 1 "$1.err"; } >"$1.part"
+  printf %s "$2" | "$HOME/.config/nvim/rex/route" ${3:+"$3"} >"$1.part" 2>"$1.err" || { printf 'error '; tail -n 1 "$1.err"; } >"$1.part"
   mv "$1.part" "$1"
 ) >/dev/null 2>&1 </dev/null &
 ]]
 
-local function route(self, task)
+local function ask_router(self, input, mode)
   self.cache.walks = (self.cache.walks or 0) + 1
-  local answer = index_file(self) .. "-route-" .. self.cache.walks
-  local routing = { left = 150 }
+  local answer = ("%s-route-%d-%d"):format(index_file(self), os.time(), self.cache.walks)
+  return sh(self, ROUTE, { answer, input, mode or "" }) and answer
+end
+
+local function router_answer(self, answer)
+  local out = sh(self, 'cat "$1"; rm -f "$1" "$1.err"', { answer }) or ""
+  local ok, value = pcall(rex.json.decode, out)
+  if ok and type(value) == "table" then return value end
+  return nil, out:match "^error (.-)%s*$" or "the router gave no answer"
+end
+
+local function route(self, task)
+  local routing = { left = 650 } -- three models, 40 s each
   self.cache.routing = routing
-  if not sh(self, ROUTE, { answer, task }) then
+  local answer = ask_router(self, task)
+  if not answer then
     self.cache.routing = nil
     return notice(self, "could not run the router")
   end
@@ -962,11 +1006,78 @@ local function route(self, task)
     local busy = self.cache.line or self.cache.spawn or self.cache.typing
     if busy or (not rex.fs.exists(answer) and routing.left > 0) then return self:after(0.2, wait) end
     self.cache.routing = nil
-    local out = sh(self, 'cat "$1"; rm -f "$1" "$1.err"', { answer }) or ""
-    local ok, choice = pcall(rex.json.decode, out)
-    open_routed(self, task, ok and type(choice) == "table" and choice or nil, out:match "^error (.-)%s*$")
+    open_routed(self, task, router_answer(self, answer))
   end
   self:after(0.2, wait)
+end
+
+-- The last rows of a pane as plain text, history included.
+local function tail(row, count)
+  local last, size = last_row(row), term(row, "size")
+  local area = last
+    and {
+      from = { tag = "screen", x = 0, y = math.max(0, last - count) },
+      to = { tag = "screen", x = (size and size.columns or 80) - 1, y = last },
+    }
+  local out = term(row, "format", { trim = true, area = area })
+  return ((out and out.content or ""):gsub("\r", ""):sub(-12000):gsub("^[\128-\191]+", ""))
+end
+
+local function start_judge(self, row, given)
+  local run = {
+    id = row.block_id,
+    task = given.task,
+    checks = rex.json.array(given.checks),
+    agent = given.agent,
+    args = given.args,
+    dir = given.dir,
+    host = given.host,
+    before = given.before,
+    interrupted = given.interrupted,
+    exit_code = row.exit_code,
+    text = tail(row, 250),
+  }
+  return { answer = ask_router(self, rex.json.encode(run), "judge"), since = row.since, left = 65 }
+end
+
+-- Judge each task that was given out here when its agent stops. A verdict is advice: nothing is sent to the agent.
+function watch_tasks(self)
+  local tasks, judging = self.state.tasks, self.cache.judging or {}
+  if not tasks then return end
+  self.cache.judging = judging
+  local rows = {}
+  for _, row in ipairs(self.cache.rows) do
+    rows[row.block_id] = row
+  end
+  for id, given in pairs(tasks) do
+    local row, run = rows[id], judging[id]
+    if not self.cache.open[id] then
+      tasks[id], judging[id] = nil, nil
+    elseif row and row.state == "working" then
+      if (given.calm or 0) > 0 then given.interrupted = nil end
+      -- A verdict on the run before this one says nothing now.
+      given.worked, given.verdict, given.calm, judging[id] = true, nil, 0, nil
+    elseif run then
+      run.left = run.left - 1
+      if not run.answer or run.left <= 0 or rex.fs.exists(run.answer) then
+        local verdict, err = nil, "the router did not answer"
+        if run.answer and run.left > 0 then
+          verdict, err = router_answer(self, run.answer)
+        end
+        given.verdict = verdict or { action = "not judged", why = err }
+        given.judged, given.worked, given.interrupted, judging[id] = run.since or "ended", false, nil, nil
+      end
+    elseif row and (row.state == "done" or row.state == "idle") then
+      local ended = row.exit_code and not given.verdict
+      local stopped = not row.exit_code and (given.worked or row.state == "done") and given.judged ~= row.since
+      -- An agent can look calm for a moment between two steps.
+      given.calm = (ended or stopped) and (given.calm or 0) + 1 or 0
+      if given.calm >= 2 then
+        given.calm, judging[id] = 0, start_judge(self, row, given)
+      end
+    end
+  end
+  self.state.tasks = tasks
 end
 
 local function run_line(self)
@@ -1206,19 +1317,37 @@ local function spawn(self, where)
   end
   self.cache.spawn = nil
   self:redraw()
-  launch(self, SPAWN[menu.at], menu.hosts[menu.host], dir, where, false, menu.task, menu.args.text)
+  local agent, args, host, before = SPAWN[menu.at], menu.args.text, menu.hosts[menu.host], nil
+  local routed = menu.routed
   if menu.task then
-    local agent, args, routed = SPAWN[menu.at].label, menu.args.text, menu.routed
     local choice = {
       task = menu.task,
       dir = dir,
-      agent = agent,
+      host = host.id,
+      agent = agent.label,
       args = args,
       suggested = routed and routed.name,
-      changed = routed and (routed.agent ~= agent or routed.args ~= args) or false,
+      changed = routed and (routed.agent ~= agent.label or routed.args ~= args) or false,
     }
-    sh(self, 'printf %s "$1" | "$HOME/.config/nvim/rex/route" log', { rex.json.encode(choice) })
+    -- Before the agent starts, because this also reads what git shows now.
+    local out = sh(self, 'printf %s "$1" | "$HOME/.config/nvim/rex/route" start', { rex.json.encode(choice) })
+    local ok, state = pcall(rex.json.decode, out or "")
+    before = ok and type(state) == "table" and state or nil
   end
+  local made = launch(self, agent, host, dir, where, false, menu.task, args)
+  local id = made and new_block(made)
+  if not menu.task or not id then return end
+  local tasks = self.state.tasks or {}
+  tasks[id] = {
+    task = menu.task,
+    checks = routed and routed.checks or {},
+    agent = agent.label,
+    args = args,
+    dir = dir,
+    host = host.id,
+    before = before,
+  }
+  self.state.tasks = tasks
 end
 
 local function pick_agent(self, key)
@@ -1295,7 +1424,10 @@ end
 local function spawn_height(menu)
   local task = menu.task and 1 or 0
   if menu.step == 1 then return #SPAWN + 1 + task end
-  return 3 + 2 * task + math.max(1, menu.step == 3 and #menu.matches or 0)
+  return 3
+    + 2 * task
+    + #(menu.routed and menu.routed.checks or {})
+    + math.max(1, menu.step == 3 and #menu.matches or 0)
 end
 
 local function draw_spawn(menu, frame)
@@ -1330,6 +1462,12 @@ local function draw_spawn(menu, frame)
     local routed = menu.routed
     local same = routed and routed.agent == agent.label and routed.args == menu.args.text
     row:print(1, 1, TAB " why       ", " " .. (same and routed.reason or "your choice"))
+    for i, check in ipairs(routed and routed.checks or {}) do
+      if body.height > 0 then
+        row, body = body:cut_top(1)
+        row:print(1, 1, TAB(i == 1 and " done when " or "           "), " " .. check)
+      end
+    end
   end
   for step, field in ipairs { false, menu.args, menu.path or false } do
     if step > 1 and body.height > 0 then
@@ -1354,6 +1492,21 @@ local function draw_spawn(menu, frame)
   end
 end
 
+-- The numbers of the lines to show. A screen that is too tall for its place loses blank rows first, from the longest gaps.
+local function fit(lines, height, keep)
+  local shown
+  for gap = height, 0, -1 do
+    local run = 0
+    shown = {}
+    for y = 1, #lines do
+      run = lines.blank[y] and y ~= keep and run + 1 or 0
+      if run <= gap then shown[#shown + 1] = y end
+    end
+    if #shown <= height then break end
+  end
+  return shown
+end
+
 local function draw_pane(self, frame, pane)
   local lines = self.cache.views and self.cache.views[pane.block_id] or {}
   local picked = pane == picked_pane(self)
@@ -1361,12 +1514,21 @@ local function draw_pane(self, frame, pane)
     self.cache.height, self.cache.width = frame.height, frame.width
   end
   local cursor = picked and self.cache.typing and self.cache.typing.cursor
-  local first = (picked and self.cache.top or lines.head) and 0 or math.max(0, #lines - frame.height)
-  if cursor then first = math.max(cursor.y - frame.height, math.min(first, cursor.y - 1)) end
-  for y = 1, math.min(frame.height, #lines) do
-    frame:print(1, y, table.unpack(lines[first + y] or {}))
+  local from_top = picked and self.cache.top or lines.head
+  local shown = fit(lines, from_top and #lines or frame.height, cursor and cursor.y)
+  local first = from_top and 0 or math.max(0, #shown - frame.height)
+  local cursor_row
+  for y, line in ipairs(shown) do
+    if cursor and line == cursor.y then cursor_row = y end
   end
-  if cursor then frame:print(cursor.x - self.cache.typing.left, cursor.y - first, CURSOR(cursor.char)) end
+  if cursor then
+    cursor_row = cursor_row or #shown + cursor.y - #lines
+    first = math.max(cursor_row - frame.height, math.min(first, cursor_row - 1))
+  end
+  for y = 1, math.min(frame.height, #shown) do
+    frame:print(1, y, table.unpack(lines[shown[first + y]] or {}))
+  end
+  if cursor then frame:print(cursor.x - self.cache.typing.left, cursor_row - first, CURSOR(cursor.char)) end
   if picked and self.cache.top then
     frame:print_right(1, ACTIVE((" row %d of %d, G for live "):format(self.cache.top + 1, self.cache.last + 1)))
   end
@@ -1425,6 +1587,12 @@ local function age(since)
     return math.floor(s / 60) .. "m"
   end
   return math.floor(s / 3600) .. "h"
+end
+
+local function verdict_text(self, row)
+  if self.cache.judging and self.cache.judging[row.block_id] then return "judging…" end
+  local verdict = row.task and row.task.verdict
+  return verdict and verdict.action .. ": " .. verdict.why
 end
 
 local function alone(self)
@@ -1626,6 +1794,8 @@ local METHODS = {
     description = "List the agents on this server, the ones that need a person first. Returns {agents, last_client}. "
       .. "Each agent has block_id, session_id, session, window_id, app, state (blocked, error, done, idle, working or "
       .. "unknown), kind and msg (what it waits for), since, path, home, host when it runs on another machine, and "
+      .. "task for work given out on this board: {task, checks, verdict}, where verdict is {action, why, checks, model} "
+      .. "once the run was judged and action is done, verify, continue or needs_input. It is advice from a model. "
       .. "panes: every pane in its tab, such as an editor beside it, each with block_id, name and focused.",
     run = function(self)
       refresh(self)
@@ -1722,7 +1892,7 @@ local METHODS = {
     run = function(self, args)
       local row = find_agent(self, args.block_id)
       if row.state ~= "working" then error("only a working agent can be interrupted, and it is " .. row.state, 0) end
-      check(term(row, "input", { parts = { { key = "escape" } } }))
+      check(escape(self, row))
       return { block_id = row.block_id }
     end,
   },
@@ -2082,11 +2252,12 @@ rex.block_type {
         r.session,
         r.cwd or "",
         age(r.since),
-        r.msg or r.kind or "",
+        verdict_text(self, r) or r.msg or r.kind or "",
       }
     end
     local list, rule
-    list, body = body:cut_top(math.min(math.max(3, math.floor(body.height * LIST_SHARE + 0.5)), body.height))
+    local share = math.max(3, math.floor(body.height * LIST_SHARE + 0.5))
+    list, body = body:cut_top(math.min(share, #rows, body.height))
     local items_height = list.height + 1
     rule, body = body:cut_top(1)
     rule:print(1, 1, DIM(string.rep("─", rule.width)))

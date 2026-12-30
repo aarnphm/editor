@@ -17,7 +17,7 @@ Open the board with `rex block new com.aarnphm.agents.board`. It takes the place
 | `enter` | Go to the picked pane, or to the agent |
 | `n` | Start an agent in three steps: the agent (`c` for `cl`, `x` for `chat`, `a` for `argon`; `tab` picks the machine), its extra arguments, then the directory. `enter` opens a tab, `ctrl+s` a split, `ctrl+o` a new session named after the agent and the directory, `esc` goes back a step |
 | `i` | Type straight into the picked pane. Every key goes to its program until `ctrl+]` (or `ctrl+\`), or a click |
-| `s` | Give out a task: type it, and a model proposes which agent and model should do it, with the reason. `enter` starts it, `esc` goes back to change the arguments or the agent |
+| `s` | Give out a task: type it, and a model proposes which agent and model should do it, with the reason and what will count as done. `enter` starts it, `esc` goes back to change the arguments or the agent |
 | `x` | Interrupt it |
 | `o` | `open @path[:line]` in `$VISUAL` or `$EDITOR`. `enter` docks it to the left of the board, `ctrl+f` floats it. A directory opens in the Rex file browser |
 | `:` | Command line. It lists the commands: `open path`, `argon task`, `cl prompt` and `chat prompt`. `tab` or `enter` completes a name. Agents start in a split. `:q` quits |
@@ -30,13 +30,13 @@ The arguments split like a command line, so quotes work, but nothing in them run
 
 The machines come from the server's host list (`rex api call hosts.list '{}'`). An agent started on one shows in this session and on this board. It starts in the same directory under that machine's home, or in home if that does not exist. `cl` and `chat` are zsh functions, so the machine needs zsh-dix.
 
-The preview is a copy of the agent's whole tab in its own colors, with every pane where it is in the real tab, floating ones too. Panes are cropped to fit: an agent or a shell shows its last lines, an editor its first. Scrolling moves the picked pane. `x`, `o` and `n` always use the agent. Rex cannot draw one live pane in two places, so `enter` goes to the real one. A full-screen agent, such as Claude Code, keeps no history in Rex. Scrolling then goes to the agent itself, and its pane moves too.
+The preview is a copy of the agent's whole tab in its own colors, with every pane where it is in the real tab, floating ones too. Panes are cropped to fit: an agent or a shell shows its last lines, an editor its first. When a screen is taller than its place, blank rows go first, so a full-screen agent keeps its header and its input box in view. Scrolling moves the picked pane. `x`, `o` and `n` always use the agent. Rex cannot draw one live pane in two places, so `enter` goes to the real one. A full-screen agent, such as Claude Code, keeps no history in Rex. Scrolling then goes to the agent itself, and its pane moves too.
 
 `icon.svg` is the icon. Rex has no icon field for custom blocks, so the tab title starts with `◳` instead.
 
 `i` gives the program the real keys, so slash commands, `@` file completion, history, `shift+enter` and permission dialogs work as they do in the pane. The preview then follows it 20 times a second, with its cursor. `ctrl+c` and `esc` also go to the program.
 
-The list takes the top tenth of the pane and the preview the rest.
+The list takes at most the top tenth of the pane, and no more rows than there are agents. The preview takes the rest.
 
 A board can run on another machine and show here: `rex block new --host home com.aarnphm.agents.board`. It lists that machine's agents. New agents and opened files go to the selected agent's session on that machine, or to a new session if it has none, and the app switches there. If two laptops are connected and Rex does not say which one pressed the key, both apps stay put and the board says which session to look in.
 
@@ -44,11 +44,32 @@ A board can run on another machine and show here: `rex block new --host home com
 
 ## Giving out tasks
 
-`s` runs `route`, which asks Haiku to pick one entry of `routes.json` (about 3 seconds and $0.0005). Edit `routes.json` to add a model or to say better what it is for. Nothing starts until you press `enter`.
+`s` runs `route`, which asks a small model to pick one entry of `routes.json` and to write 1 to 3 checks for the result. Edit `routes.json` to add a model or to say better what it is for. Nothing starts until you press `enter`.
 
-Every start is recorded in `~/.local/state/agent-board/routes.jsonl` on the machine that runs the board, with the task text. When you change the proposal, the last 12 such corrections go into the next choice.
+When the agent stops, the board judges the run and shows the verdict in the list:
 
-`route` works without the board too: `echo "fix the flaky test" | ~/.config/nvim/rex/route` prints the agent and arguments that `start` takes. `REX_ROUTE_MODEL` picks another model to choose with.
+| Verdict | Meaning |
+| --- | --- |
+| `done` | Every check has output or a git change that shows it |
+| `continue` | A check failed |
+| `verify` | Nothing proves a check, or the run was interrupted or ended with an error. An agent that only says it is done gets this |
+| `needs_input` | The agent asks you something |
+| `not judged` | No model answered |
+
+A small model reads the last 250 rows of the pane and what git shows changed in the directory, and marks each check. `agent-decide` turns the marks into the verdict. A verdict is advice: the board sends nothing to the agent. A follow-up prompt gets a new verdict. For an agent on another machine the judge sees only the pane, and a full-screen agent gives it only what is on the screen.
+
+Two lists in `route` say which models to ask. The first one that answers is used, so a model without usage left is skipped.
+
+| Job | Order | Change it with |
+| --- | --- | --- |
+| Choose | Haiku (3 s), Gemini Hydrogen (6 s), Grok (8 s) | `REX_ROUTE_MODELS=hydrogen,grok` |
+| Judge | Hydrogen, Grok, Haiku. A model goes last when the agent is from its own family | `REX_JUDGE_MODELS=grok` |
+
+The judge reads text it must not obey, so none of the three can write files: Haiku has no tools, Grok runs in ask mode, and Hydrogen runs with `toolPermission: strict` for that one call.
+
+Starts and verdicts are recorded in `~/.local/state/agent-board/routes.jsonl` on the machine that runs the board, with the task text. The next choice sees your last 12 corrections, the count of verdicts for each agent, and the last 6 failures.
+
+`route` works without the board too: `echo "fix the flaky test" | ~/.config/nvim/rex/route` prints the agent and arguments that `start` takes.
 
 ## Methods for agents
 
@@ -73,7 +94,7 @@ rex block call -b BOARD read '{"block_id":"8d84b2e","lines":40}'
 | `select_next_pane`, `select_previous_pane` | | Pick another pane in the agent's tab |
 | `start` | `agent`, `args`, `prompt`, `machine`, `dir`, `where`, `focus` | Start an agent in a tab, a split or a new session (`where`) |
 | `prompt` | `block_id`, `text`, `replace` | Send a prompt. Refused while the agent waits on a dialog |
-| `interrupt` | `block_id` | Press escape in a working agent |
+| `interrupt` | `block_id` | Press escape in a working agent, and again if vim mode took the first one |
 | `open` | `path`, `block_id`, `where`, `focus` | Open a file in the editor or a directory in the file browser, docked left or floating |
 | `go_to` | `block_id` | Show the agent's pane in the app |
 | `scroll`, `follow` | `lines` | Scroll the preview, or return it to live |
