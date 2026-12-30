@@ -1,0 +1,10 @@
+[
+  { "name": "opus", "agent": "cl", "args": "opus", "for": "Default for real work in a codebase: features, refactors across files, design, writing, and tasks that need judgment or back-and-forth." },
+  { "name": "fable", "agent": "cl", "args": "fable", "for": "The hardest open problems: architecture with many constraints, proofs, research questions. Expensive, so only when opus would likely fail." },
+  { "name": "sonnet", "agent": "cl", "args": "sonnet", "for": "Well-specified edits of ordinary size where speed matters more than depth." },
+  { "name": "sol", "agent": "chat", "args": "gpt-6.2-sol", "for": "Long debugging, flaky tests, kernel and performance work, and runs that need many tool calls without supervision." },
+  { "name": "astra", "agent": "chat", "args": "gpt-6.3-astra", "for": "Hard, well-defined engineering that needs the strongest Codex model, or an independent attempt at what Claude got wrong." },
+  { "name": "neon", "agent": "argon", "args": "--neon", "for": "Bounded verification and analysis: reproduce a bug, check a change against criteria, review a focused diff. Runs once and reports." },
+  { "name": "orchestrator", "agent": "argon", "args": "--orchestrator", "for": "Work that splits into independent parts to run in parallel, with a planner and several workers." },
+  { "name": "flash", "agent": "argon", "args": "--flash", "for": "Short, simple checks and lookups with one clear answer." }
+]

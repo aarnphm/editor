@@ -17,7 +17,7 @@ Open the board with `rex block new com.aarnphm.agents.board`. It takes the place
 | `enter` | Go to the picked pane, or to the agent |
 | `n` | Start an agent in three steps: the agent (`c` for `cl`, `x` for `chat`, `a` for `argon`; `tab` picks the machine), its extra arguments, then the directory. `enter` opens a tab, `ctrl+s` a split, `ctrl+o` a new session named after the agent and the directory, `esc` goes back a step |
 | `i` | Type straight into the picked pane. Every key goes to its program until `ctrl+]` (or `ctrl+\`), or a click |
-| `s` | Send it a prompt. Refused while it waits on a dialog, because Enter would approve it |
+| `s` | Give out a task: type it, and a model proposes which agent and model should do it, with the reason. `enter` starts it, `esc` goes back to change the arguments or the agent |
 | `x` | Interrupt it |
 | `o` | `open @path[:line]` in `$VISUAL` or `$EDITOR`. `enter` docks it to the left of the board, `ctrl+f` floats it. A directory opens in the Rex file browser |
 | `:` | Command line. It lists the commands: `open path`, `argon task`, `cl prompt` and `chat prompt`. `tab` or `enter` completes a name. Agents start in a split. `:q` quits |
@@ -30,7 +30,7 @@ The arguments split like a command line, so quotes work, but nothing in them run
 
 The machines come from the server's host list (`rex api call hosts.list '{}'`). An agent started on one shows in this session and on this board. It starts in the same directory under that machine's home, or in home if that does not exist. `cl` and `chat` are zsh functions, so the machine needs zsh-dix.
 
-The preview is a copy of the agent's whole tab in its own colors, with every pane where it is in the real tab, floating ones too. Panes are cropped to fit: an agent or a shell shows its last lines, an editor its first. Scrolling moves the picked pane. `s`, `x`, `o` and `n` always act on the agent. Rex cannot draw one live pane in two places, so `enter` goes to the real one. A full-screen agent, such as Claude Code, keeps no history in Rex. Scrolling then goes to the agent itself, and its pane moves too.
+The preview is a copy of the agent's whole tab in its own colors, with every pane where it is in the real tab, floating ones too. Panes are cropped to fit: an agent or a shell shows its last lines, an editor its first. Scrolling moves the picked pane. `x`, `o` and `n` always use the agent. Rex cannot draw one live pane in two places, so `enter` goes to the real one. A full-screen agent, such as Claude Code, keeps no history in Rex. Scrolling then goes to the agent itself, and its pane moves too.
 
 `icon.svg` is the icon. Rex has no icon field for custom blocks, so the tab title starts with `◳` instead.
 
@@ -41,6 +41,14 @@ The list takes the top tenth of the pane and the preview the rest.
 A board can run on another machine and show here: `rex block new --host home com.aarnphm.agents.board`. It lists that machine's agents. New agents and opened files go to the selected agent's session on that machine, or to a new session if it has none, and the app switches there. If two laptops are connected and Rex does not say which one pressed the key, both apps stay put and the board says which session to look in.
 
 `enter` moves only the app that pressed it. `enter`, `n`, `i` and `ctrl+f` are block methods with keys, because a plain key handler does not learn who pressed. Rex runs the `enter` method for `shift+enter` too, so the variants have methods of their own. Focus inside a session is shared, so two laptops that show the same session still move together.
+
+## Giving out tasks
+
+`s` runs `route`, which asks Haiku to pick one entry of `routes.json` (about 3 seconds and $0.0005). Edit `routes.json` to add a model or to say better what it is for. Nothing starts until you press `enter`.
+
+Every start is recorded in `~/.local/state/agent-board/routes.jsonl` on the machine that runs the board, with the task text. When you change the proposal, the last 12 such corrections go into the next choice.
+
+`route` works without the board too: `echo "fix the flaky test" | ~/.config/nvim/rex/route` prints the agent and arguments that `start` takes. `REX_ROUTE_MODEL` picks another model to choose with.
 
 ## Methods for agents
 
@@ -75,4 +83,4 @@ rex block call -b BOARD read '{"block_id":"8d84b2e","lines":40}'
 - `block_id` can be the last characters of the id. Without it, a method uses the selected agent, which a person can change at any time, so agents should pass it.
 - `start` and `open` return the new `block_id`. They leave the focus alone unless `focus` is true, so a person who is typing is not interrupted.
 - `prompt` also sends what is already in the input box. After `interrupt`, pass `"replace": true`, because Claude Code puts the interrupted prompt back in the box.
-- `enter`, `new`, `type`, `float`, `shift_enter`, `alt_enter` and `ctrl_enter` press a key on the board. They exist for the keyboard; agents should use `go_to`, `start` and `open`.
+- `enter`, `new`, `route`, `type`, `float`, `shift_enter`, `alt_enter` and `ctrl_enter` press a key on the board. They exist for the keyboard; agents should use `go_to`, `start` and `open`.

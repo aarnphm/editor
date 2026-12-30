@@ -618,6 +618,7 @@ end
 -- Command line: `open @path[:line]` and `argon <task>`, relative to the selected agent's directory.
 
 local COMMANDS = {}
+local open_routed
 local MAX_MATCHES = 8
 local EXIT_KEEP = { on_completion = false }
 local LIST_SHARE = 0.1
@@ -741,7 +742,7 @@ end
 -- The @path being typed at the end of the line, and the text before it.
 local function mention(line)
   local text = line.field.text
-  local head, query = text:match(line.target and "^(open%s+@)(.*)$" or "^(%s*open%s+@?)(.*)$")
+  local head, query = text:match(line.task and "^(open%s+@)(.*)$" or "^(%s*open%s+@?)(.*)$")
   if head then return head, query end
   head, query = text:match "^(.*%s@)(%S*)$"
   return head, query
@@ -868,7 +869,7 @@ local function complete(self)
   local head, query = mention(line)
   line.serial = line.serial + 1
   local serial = line.serial
-  local typed = not line.target and line.field.text:match "^%s*(%S*)$"
+  local typed = not line.task and line.field.text:match "^%s*(%S*)$"
   line.names = nil
   if typed then
     line.names, line.matches, line.at = {}, {}, 1
@@ -904,12 +905,12 @@ local function complete(self)
   end)
 end
 
-local function open_line(self, text, target)
+local function open_line(self, text, task)
   stop_walk(self)
   local row = selected(self)
   self.cache.line = {
     field = rex.tui.field { text = text },
-    target = target,
+    task = task,
     dir = workdir(self),
     host = row and row.host,
     home = row and row.home,
@@ -920,14 +921,6 @@ local function open_line(self, text, target)
   }
   self.cache.line.again = function() complete(self) end
   complete(self)
-end
-
-local function prompt(self)
-  local row = selected(self)
-  if not row then return end
-  local why = refuses_text(row)
-  if why then return notice(self, why .. "; press enter to go to it") end
-  open_line(self, "", row)
 end
 
 local function accept(line)
@@ -942,13 +935,46 @@ local function accept(line)
   return match
 end
 
+-- The router takes a few seconds, so it runs in the background and leaves its answer in a file.
+local ROUTE = [[
+mkdir -p "${1%/*}" || exit 1
+set -m
+(
+  printf %s "$2" | "$HOME/.config/nvim/rex/route" >"$1.part" 2>"$1.err" || { printf 'error '; tail -n 1 "$1.err"; } >"$1.part"
+  mv "$1.part" "$1"
+) >/dev/null 2>&1 </dev/null &
+]]
+
+local function route(self, task)
+  self.cache.walks = (self.cache.walks or 0) + 1
+  local answer = index_file(self) .. "-route-" .. self.cache.walks
+  local routing = { left = 150 }
+  self.cache.routing = routing
+  if not sh(self, ROUTE, { answer, task }) then
+    self.cache.routing = nil
+    return notice(self, "could not run the router")
+  end
+  self:redraw()
+  local function wait()
+    if self.cache.routing ~= routing then return end
+    routing.left = routing.left - 1
+    -- A person who went on to do something else keeps the keys until they are done.
+    local busy = self.cache.line or self.cache.spawn or self.cache.typing
+    if busy or (not rex.fs.exists(answer) and routing.left > 0) then return self:after(0.2, wait) end
+    self.cache.routing = nil
+    local out = sh(self, 'cat "$1"; rm -f "$1" "$1.err"', { answer }) or ""
+    local ok, choice = pcall(rex.json.decode, out)
+    open_routed(self, task, ok and type(choice) == "table" and choice or nil, out:match "^error (.-)%s*$")
+  end
+  self:after(0.2, wait)
+end
+
 local function run_line(self)
   local line = self.cache.line
-  if line.target then
+  if line.task then
     self.cache.line = nil
-    if not line.field.text:match "%S" then return self:redraw() end
-    local ok, err = send_prompt(line.target, line.field.text)
-    return notice(self, ok and "sent" or ("not sent: " .. reason(err)))
+    self:redraw()
+    return line.field.text:match "%S" and route(self, line.field.text)
   end
   local name, rest = line.field.text:match "^%s*(%S+)%s*(.-)%s*$"
   if name and not COMMANDS[name] then
@@ -959,7 +985,7 @@ local function run_line(self)
   if name then COMMANDS[name](self, line, rest) end
 end
 
-local function opens_file(line) return not line.target and line.field.text:match "^%s*open%s" ~= nil end
+local function opens_file(line) return not line.task and line.field.text:match "^%s*open%s" ~= nil end
 
 local function line_key(self, ev)
   local line = self.cache.line
@@ -984,7 +1010,7 @@ local function line_key(self, ev)
     for _, match in ipairs(line.host and line.matches or {}) do
       typed = typed or match == query or match == query .. "/"
     end
-    if query and not line.target and not typed and not query:match ":%d+$" then accept(line) end
+    if query and not line.task and not typed and not query:match ":%d+$" then accept(line) end
     run_line(self)
   elseif line.field:key(ev) then
     complete(self)
@@ -1154,6 +1180,11 @@ end
 local function spawn_step(self, step)
   local menu = self.cache.spawn
   menu.step = step
+  -- Arguments chosen for one agent mean nothing to another.
+  if menu.routed and menu.for_agent ~= menu.at then
+    menu.args = rex.tui.field { text = SPAWN[menu.at].label == menu.routed.agent and menu.routed.args or "" }
+    menu.for_agent = menu.at
+  end
   if step ~= 3 then return end
   menu.place = spawn_place(self, menu)
   if not menu.path or menu.path_host ~= menu.host then
@@ -1175,7 +1206,19 @@ local function spawn(self, where)
   end
   self.cache.spawn = nil
   self:redraw()
-  launch(self, SPAWN[menu.at], menu.hosts[menu.host], dir, where, false, nil, menu.args.text)
+  launch(self, SPAWN[menu.at], menu.hosts[menu.host], dir, where, false, menu.task, menu.args.text)
+  if menu.task then
+    local agent, args, routed = SPAWN[menu.at].label, menu.args.text, menu.routed
+    local choice = {
+      task = menu.task,
+      dir = dir,
+      agent = agent,
+      args = args,
+      suggested = routed and routed.name,
+      changed = routed and (routed.agent ~= agent or routed.args ~= args) or false,
+    }
+    sh(self, 'printf %s "$1" | "$HOME/.config/nvim/rex/route" log', { rex.json.encode(choice) })
+  end
 end
 
 local function pick_agent(self, key)
@@ -1250,8 +1293,9 @@ local function draw_mark(frame, x, y)
 end
 
 local function spawn_height(menu)
-  if menu.step == 1 then return #SPAWN + 1 end
-  return 3 + math.max(1, menu.step == 3 and #menu.matches or 0)
+  local task = menu.task and 1 or 0
+  if menu.step == 1 then return #SPAWN + 1 + task end
+  return 3 + 2 * task + math.max(1, menu.step == 3 and #menu.matches or 0)
 end
 
 local function draw_spawn(menu, frame)
@@ -1261,6 +1305,11 @@ local function draw_spawn(menu, frame)
     x = 9
   end
   local _, body = frame:cut_left(x - 1)
+  local head
+  if menu.task then
+    head, body = body:cut_top(1)
+    head:print(1, 1, TAB " task      ", " " .. menu.task)
+  end
   if menu.step == 1 then
     local hosts = {}
     for i, h in ipairs(menu.hosts) do
@@ -1276,6 +1325,12 @@ local function draw_spawn(menu, frame)
   local agent, row = SPAWN[menu.at], nil
   row, body = body:cut_top(1)
   row:print(1, 1, TAB " agent     ", " " .. agent.label, DIM(" on " .. menu.hosts[menu.host].label))
+  if menu.task and body.height > 0 then
+    row, body = body:cut_top(1)
+    local routed = menu.routed
+    local same = routed and routed.agent == agent.label and routed.args == menu.args.text
+    row:print(1, 1, TAB " why       ", " " .. (same and routed.reason or "your choice"))
+  end
   for step, field in ipairs { false, menu.args, menu.path or false } do
     if step > 1 and body.height > 0 then
       row, body = body:cut_top(1)
@@ -1410,7 +1465,7 @@ local SHORTCUTS = {
   l = function(self) move_pane(self, 1) end,
   h = function(self) move_pane(self, -1) end,
   enter = jump,
-  s = prompt,
+  s = function(self) open_line(self, "", true) end,
   x = interrupt,
   r = refresh,
   n = spawn_menu,
@@ -1428,6 +1483,23 @@ SHORTCUTS["shift+g"], SHORTCUTS["end"] = follow, follow
 SHORTCUTS.right, SHORTCUTS.tab = SHORTCUTS.l, SHORTCUTS.l
 SHORTCUTS.left, SHORTCUTS["shift+tab"] = SHORTCUTS.h, SHORTCUTS.h
 SHORTCUTS.down, SHORTCUTS.up = SHORTCUTS.j, SHORTCUTS.k
+
+function open_routed(self, task, choice, err)
+  local menu = spawn_choices(self, selected(self))
+  menu.task = task
+  self.cache.spawn = menu
+  for i, agent in ipairs(SPAWN) do
+    if choice and agent.label == choice.agent then
+      menu.at, menu.routed = i, choice
+    end
+  end
+  if menu.routed then
+    spawn_step(self, 3)
+  else
+    notice(self, "no choice made, pick one: " .. (err or "the router gave no answer"))
+  end
+  self:redraw()
+end
 
 local function press(self, ev)
   if self.cache.typing then return type_key(self, ev) end
@@ -1804,6 +1876,12 @@ local METHODS = {
     "Press n on the board, as a person would. Agents should call start.",
     { key = "n", text = "n" }
   ),
+  route = pressed(
+    "Give Out a Task",
+    "Press s on the board, as a person would: type a task, and a model proposes which agent runs it. Agents should run "
+      .. "~/.config/nvim/rex/route with the task on stdin, then call start with the agent and args it prints.",
+    { key = "s", text = "s" }
+  ),
   type = pressed(
     "Type in the Pane",
     "Press i on the board, as a person would: every key then goes to the picked pane until ctrl+]. Agents should call "
@@ -1844,7 +1922,7 @@ METHODS.shortcuts = {
       { "select_previous_pane", { "h", "left", "shift+tab" } },
       { "go_to", { "enter" } },
       { "start", { "n" } },
-      { "prompt", { "s" } },
+      { "route", { "s" } },
       { "type", { "i" } },
       { "interrupt", { "x" } },
       { "open", { "o" } },
@@ -1945,7 +2023,7 @@ rex.block_type {
       { key = "tab", label = "complete" },
       { key = "esc", label = "cancel" },
     } or self.cache.line and {
-      { key = "enter", label = self.cache.line.target and "send" or "run" },
+      { key = "enter", label = self.cache.line.task and "choose a model" or "run" },
       { key = "tab", label = "complete" },
       { key = "esc", label = "cancel" },
     } or {
@@ -1953,14 +2031,14 @@ rex.block_type {
       { key = "h/l", label = "pane" },
       { key = "n", label = "new" },
       { key = "i", label = "type" },
-      { key = "s", label = "prompt" },
+      { key = "s", label = "task" },
       { key = "x", label = "interrupt" },
       { key = "o", label = "open file" },
       { key = "ctrl+u/d", label = "scroll" },
       { key = ":", label = "command" },
       { key = "q", label = "close" },
     })
-    local message = self.cache.notice or self.cache.error
+    local message = self.cache.notice or self.cache.routing and "choosing a model…" or self.cache.error
     if message then
       body, bar = body:cut_bottom(1)
       bar:print(1, 1, COLOR.blocked(message))
@@ -1974,7 +2052,7 @@ rex.block_type {
     if line then
       local matches
       body, bar = body:cut_bottom(1)
-      local name = line.target and (" " .. line.target.app .. " ") or " : "
+      local name = line.task and " task " or " : "
       bar:print(1, 1, ACTIVE(name), BAR(string.rep(" ", bar.width)))
       local _, input = bar:cut_left(#name + 1)
       input:field(line.field)
