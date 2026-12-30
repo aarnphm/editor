@@ -16,6 +16,7 @@ Open the board with `rex block new com.aarnphm.agents.board`. It takes the place
 | `h` / `l`, or a click | Pick another pane in its tab, such as an editor beside it |
 | `enter` | Go to the picked pane, or to the agent |
 | `n` | Start an agent in three steps: the agent (`c` for `cl`, `x` for `chat`, `a` for `argon`; `tab` picks the machine), its extra arguments, then the directory. `enter` opens a tab, `ctrl+s` a split, `ctrl+o` a new session named after the agent and the directory, `esc` goes back a step |
+| `i` | Type straight into the picked pane. Every key goes to its program until `ctrl+]` (or `ctrl+\`), or a click |
 | `s` | Send it a prompt. Refused while it waits on a dialog, because Enter would approve it |
 | `x` | Interrupt it |
 | `o` | `open @path[:line]` in `$VISUAL` or `$EDITOR`. `enter` docks it to the left of the board, `ctrl+f` floats it. A directory opens in the Rex file browser |
@@ -33,11 +34,13 @@ The preview is a copy of the agent's whole tab in its own colors, with every pan
 
 `icon.svg` is the icon. Rex has no icon field for custom blocks, so the tab title starts with `◳` instead.
 
+`i` gives the program the real keys, so slash commands, `@` file completion, history, `shift+enter` and permission dialogs work as they do in the pane. The preview then follows it 20 times a second, with its cursor. `ctrl+c` and `esc` also go to the program.
+
 The list takes the top tenth of the pane and the preview the rest.
 
 A board can run on another machine and show here: `rex block new --host home com.aarnphm.agents.board`. It lists that machine's agents. New agents and opened files go to the selected agent's session on that machine, or to a new session if it has none, and the app switches there. If two laptops are connected and Rex does not say which one pressed the key, both apps stay put and the board says which session to look in.
 
-`enter` moves only the app that pressed it. `enter`, `n` and `ctrl+f` are block methods with keys, because a plain key handler does not learn who pressed. Focus inside a session is shared, so two laptops that show the same session still move together.
+`enter` moves only the app that pressed it. `enter`, `n`, `i` and `ctrl+f` are block methods with keys, because a plain key handler does not learn who pressed. Rex runs the `enter` method for `shift+enter` too, so the variants have methods of their own. Focus inside a session is shared, so two laptops that show the same session still move together.
 
 ## Methods for agents
 
@@ -72,4 +75,4 @@ rex block call -b BOARD read '{"block_id":"8d84b2e","lines":40}'
 - `block_id` can be the last characters of the id. Without it, a method uses the selected agent, which a person can change at any time, so agents should pass it.
 - `start` and `open` return the new `block_id`. They leave the focus alone unless `focus` is true, so a person who is typing is not interrupted.
 - `prompt` also sends what is already in the input box. After `interrupt`, pass `"replace": true`, because Claude Code puts the interrupted prompt back in the box.
-- `enter`, `new` and `float` press a key on the board. They exist for the keyboard; agents should use `go_to`, `start` and `open`.
+- `enter`, `new`, `type`, `float`, `shift_enter`, `alt_enter` and `ctrl_enter` press a key on the board. They exist for the keyboard; agents should use `go_to`, `start` and `open`.

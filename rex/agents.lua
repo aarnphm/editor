@@ -17,6 +17,7 @@ local SELECTED = style { fg = "#100f0f", bg = "#cdd597" }
 local ACTIVE = style { fg = "#100f0f", bg = "#fdb2a2", bold = true }
 local FILL = { light = "#e6e4d9", dark = "#282726" }
 local BAR = style { bg = FILL }
+local CURSOR = style { reverse = true }
 local TAB = style { fg = { light = "#6f6e69", dark = "#b7b5ac" }, bg = FILL }
 local COLOR = {
   blocked = style { fg = { light = "#bc5215", dark = "#fdb2a2" }, bold = true },
@@ -256,7 +257,7 @@ local function last_row(row)
 end
 
 -- A pane's text as styled lines, from row `top` of its history or the live screen.
-local function read_pane(self, pane, top)
+local function read_pane(self, pane, top, left)
   local area = { from = { tag = "active", x = 0, y = 0 } }
   if top then
     local size = term(pane, "size")
@@ -269,7 +270,13 @@ local function read_pane(self, pane, top)
       },
     }
   end
-  local args, out, err = { format = "vt", trim = true, area = area }, nil, nil
+  if left and left > 0 then
+    local size = term(pane, "size") or { columns = 80, rows = 24 }
+    area.from.x = math.min(left, size.columns - 1)
+    area.to = { tag = "active", x = size.columns - 1, y = size.rows - 1 }
+    area.rectangle = true
+  end
+  local args, out, err = { format = "vt", trim = true, area = area, extra_cursor = left ~= nil }, nil, nil
   if pane.terminal then
     out, err = term(pane, "format", args)
   else
@@ -292,7 +299,7 @@ local function read_pane(self, pane, top)
       lines[i] = nil
     end
   end
-  return lines
+  return lines, out and out.content
 end
 
 local function load_preview(self)
@@ -306,7 +313,9 @@ local function load_preview(self)
   end
   local top, views = self.cache.top, {}
   for _, pane in ipairs(row.panes) do
-    if pane.block_id ~= self.id then
+    if self.cache.typing and pane.block_id == self.cache.typing.block_id and self.cache.views then
+      views[pane.block_id] = self.cache.views[pane.block_id]
+    elseif pane.block_id ~= self.id then
       local lines = read_pane(self, pane, pane == picked and top or nil)
       local now = picked_pane(self)
       if not now or now.block_id ~= picked.block_id or self.cache.top ~= top then return end
@@ -466,6 +475,76 @@ end
 -- Rex wraps errors in transport details; keep the part a person can act on.
 local function reason(err)
   return (tostring(err):gsub("^.- failed: ", ""):gsub("^netapi: ", ""):gsub("%s*%(status=.*$", ""))
+end
+
+-- Typing mode: every key goes to the pane's own program, so its completion, history and menus work as they do there.
+
+local TICK = 0.05
+
+local function stop_typing(self)
+  self.cache.typing = nil
+  load_preview(self)
+  self:redraw()
+end
+
+local function read_typed(self)
+  local typing = self.cache.typing
+  local lines, content = read_pane(self, typing, nil, typing.left)
+  if self.cache.typing ~= typing or content == typing.content then return end
+  typing.content = content
+  local y, x = (content or ""):match "\27%[(%d+);(%d+)H[^H]*$"
+  y, x = tonumber(y), tonumber(x)
+  local shown = false
+  for _, m in ipairs((term(typing, "modes") or {}).modes or {}) do
+    shown = shown or (m.name == "cursor_visible" and m.set)
+  end
+  typing.cursor = nil
+  if x and shown then
+    local under = term(typing, "format", { area = { from = "cursor", to = "cursor" } })
+    local char = under and under.content:gsub("[%s%c]", "") or ""
+    typing.cursor = { x = x, y = y, char = char ~= "" and char or " " }
+    -- Keep the cursor in view when the pane is wider than its place on the board.
+    local width = self.cache.width or 80
+    if x <= typing.left or x > typing.left + width then
+      typing.left = x <= width and 0 or x - math.floor(width * 2 / 3)
+      typing.content = nil
+      return read_typed(self)
+    end
+  end
+  for i = #lines + 1, y or 0 do
+    lines[i] = {}
+  end
+  if self.cache.views then self.cache.views[typing.block_id] = lines end
+  self:redraw()
+end
+
+local function start_typing(self)
+  local pane = picked_pane(self)
+  if not pane then return end
+  if not pane.terminal then return notice(self, "only a terminal takes keys from here; enter goes to this pane") end
+  local typing = { session_id = pane.session_id, block_id = pane.block_id, name = pane.name, left = 0 }
+  self.cache.top, self.cache.typing = nil, typing
+  local function tick()
+    if self.cache.typing ~= typing then return end
+    local now = picked_pane(self)
+    if not now or now.block_id ~= typing.block_id then return stop_typing(self) end
+    read_typed(self)
+    self:after(TICK, tick)
+  end
+  tick()
+end
+
+local function type_part(self, part)
+  local ok, err = term(self.cache.typing, "input", { parts = { part } })
+  if not ok then
+    stop_typing(self)
+    notice(self, "not sent: " .. reason(err))
+  end
+end
+
+local function type_key(self, ev)
+  if ev.key == "ctrl+]" or ev.key == "ctrl+\\" then return stop_typing(self) end
+  type_part(self, ev.text and ev.text ~= "" and { text = ev.text } or { key = ev.key })
 end
 
 -- The app that pressed the last key. Two laptops can show one board, so never guess between them.
@@ -1223,11 +1302,16 @@ end
 local function draw_pane(self, frame, pane)
   local lines = self.cache.views and self.cache.views[pane.block_id] or {}
   local picked = pane == picked_pane(self)
-  if picked then self.cache.height = frame.height end
-  local first = (picked and self.cache.top or lines.head) and 0 or math.max(0, #lines - frame.height)
-  for y = 1, math.min(frame.height, #lines) do
-    frame:print(1, y, table.unpack(lines[first + y]))
+  if picked then
+    self.cache.height, self.cache.width = frame.height, frame.width
   end
+  local cursor = picked and self.cache.typing and self.cache.typing.cursor
+  local first = (picked and self.cache.top or lines.head) and 0 or math.max(0, #lines - frame.height)
+  if cursor then first = math.max(cursor.y - frame.height, math.min(first, cursor.y - 1)) end
+  for y = 1, math.min(frame.height, #lines) do
+    frame:print(1, y, table.unpack(lines[first + y] or {}))
+  end
+  if cursor then frame:print(cursor.x - self.cache.typing.left, cursor.y - first, CURSOR(cursor.char)) end
   if picked and self.cache.top then
     frame:print_right(1, ACTIVE((" row %d of %d, G for live "):format(self.cache.top + 1, self.cache.last + 1)))
   end
@@ -1270,6 +1354,7 @@ local function draw_tab(self, body, above)
 end
 
 local function click(self, ev)
+  if self.cache.typing then stop_typing(self) end
   for _, box in ipairs(self.cache.boxes or {}) do
     if ev.x >= box[2] and ev.x <= box[4] and ev.y >= box[3] and ev.y <= box[5] then return pick_pane(self, box[1]) end
   end
@@ -1330,6 +1415,7 @@ local SHORTCUTS = {
   r = refresh,
   n = spawn_menu,
   o = function(self) open_line(self, "open @") end,
+  i = start_typing,
   [":"] = function(self) open_line(self, "") end,
   q = quit,
   ["ctrl+u"] = function(self) scroll_half(self, -1) end,
@@ -1344,6 +1430,7 @@ SHORTCUTS.left, SHORTCUTS["shift+tab"] = SHORTCUTS.h, SHORTCUTS.h
 SHORTCUTS.down, SHORTCUTS.up = SHORTCUTS.j, SHORTCUTS.k
 
 local function press(self, ev)
+  if self.cache.typing then return type_key(self, ev) end
   if self.cache.line then return line_key(self, ev) end
   if self.cache.spawn then return spawn_key(self, ev) end
   local run = SHORTCUTS[ev.key] or SHORTCUTS[ev.text]
@@ -1352,6 +1439,7 @@ end
 
 -- Only a method learns which client pressed its key, so the keys that can move an app are methods.
 local function paste(self, ev)
+  if self.cache.typing then return type_part(self, { paste = ev.text or "" }) end
   local menu, line = self.cache.spawn, self.cache.line
   if not line and not (menu and menu.step > 1) then return end
   for char in (ev.text or ""):gsub("%s*[\r\n]+%s*", " "):gmatch "[^\128-\191][\128-\191]*" do
@@ -1707,10 +1795,20 @@ local METHODS = {
     end,
   },
   enter = pressed("Go or Confirm", "Press enter on the board, as a person would.", { key = "enter" }),
+  -- Rex runs the enter method for these too, unless they have a method of their own.
+  shift_enter = pressed("New Line", "Press shift+enter while typing in a pane.", { key = "shift+enter" }),
+  alt_enter = pressed("New Line (alt)", "Press alt+enter while typing in a pane.", { key = "alt+enter" }),
+  ctrl_enter = pressed("Send (ctrl)", "Press ctrl+enter while typing in a pane.", { key = "ctrl+enter" }),
   new = pressed(
     "New Agent",
     "Press n on the board, as a person would. Agents should call start.",
     { key = "n", text = "n" }
+  ),
+  type = pressed(
+    "Type in the Pane",
+    "Press i on the board, as a person would: every key then goes to the picked pane until ctrl+]. Agents should call "
+      .. "prompt.",
+    { key = "i", text = "i" }
   ),
   float = pressed(
     "Open in a Floating Pane",
@@ -1747,6 +1845,7 @@ METHODS.shortcuts = {
       { "go_to", { "enter" } },
       { "start", { "n" } },
       { "prompt", { "s" } },
+      { "type", { "i" } },
       { "interrupt", { "x" } },
       { "open", { "o" } },
       { "scroll", { "ctrl+u", "ctrl+d", "pageup", "pagedown" } },
@@ -1825,7 +1924,9 @@ rex.block_type {
     local rows = self.cache.rows or {}
     local body, bar = frame:cut_bottom(1) -- both cuts return the upper or left part first
     local menu = self.cache.spawn
-    bar:hints(menu and menu.step == 1 and {
+    bar:hints(self.cache.typing and {
+      { key = "ctrl+]", label = "stop typing in " .. self.cache.typing.name },
+    } or menu and menu.step == 1 and {
       { key = "enter", label = "arguments" },
       { key = "tab", label = "machine" },
       { key = "esc", label = "cancel" },
@@ -1851,6 +1952,7 @@ rex.block_type {
       { key = "enter", label = "go" },
       { key = "h/l", label = "pane" },
       { key = "n", label = "new" },
+      { key = "i", label = "type" },
       { key = "s", label = "prompt" },
       { key = "x", label = "interrupt" },
       { key = "o", label = "open file" },
