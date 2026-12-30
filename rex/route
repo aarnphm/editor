@@ -61,7 +61,7 @@ def ask_hydrogen(system: str, text: str, schema: dict, empty: str) -> dict:
 
 
 def ask_grok(system: str, text: str, schema: dict, empty: str) -> dict:
-  command = ["caw", "--workspace", empty, "--flash", "--mode", "ask", "--browser", "none", "--no-auto-title"]
+  command = ["caw", "--workspace", empty, "--flash", "--mode", "ask", "--trust", "--browser", "none", "--no-auto-title"]
   shape = f"Answer with one JSON object and nothing else. Its schema: {json.dumps(schema)}"
   answer = json.loads(run(command, f"{system}\n{shape}\n\n{text}", empty))["result"]
   return json.JSONDecoder().raw_decode(answer, answer.index("{"))[0]
